@@ -1,17 +1,13 @@
 name: Database Keepalive
 
 on:
-  push:
-    branches:
-      - feat/identity-supabase-setup
-
   schedule:
-    - cron: "17 3 * * *"
+    - cron: '17 3 * * *'
 
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Only test database connectivity"
+        description: 'Only test database connectivity'
         required: false
         default: false
         type: boolean
@@ -38,15 +34,14 @@ jobs:
       - name: Run database keepalive
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
-          DB_SSL: "true"
+          DB_SSL: 'true'
         run: |
           if [ -z "$DATABASE_URL" ]; then
             echo "::error::GitHub Actions secret SUPABASE_DATABASE_URL is not configured."
             exit 1
           fi
 
-          if [ "${{ github.event_name }}" = "push" ] || \
-             [ "${{ github.event_name }}" = "workflow_dispatch" ] && \
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && \
              [ "${{ inputs.dry_run }}" = "true" ]; then
             npx --yes tsx scripts/keep-alive.ts --dry-run
           else

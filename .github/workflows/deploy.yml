@@ -1,4 +1,4 @@
-name: Build, Push and Deploy Backend
+name: Build, Push and Deploy Payment Service
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/identity-service:latest
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/payment-service:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -74,4 +74,4 @@ jobs:
             cd /home/ubuntu/infra || cd ~/infra
             git pull --ff-only
             echo "[+] Pulling latest images & reloading containers..."
-            DEPLOY_STACK=internal bash ./scripts/deploy.sh identity
+            COMPOSE_PROFILES=payment DEPLOY_STACK=internal bash ./scripts/deploy.sh payment
