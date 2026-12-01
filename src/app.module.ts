@@ -9,6 +9,7 @@ import { OutboxModule } from 'modules/outbox/outbox.module';
 import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
 import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
 import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
+import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
     ReceivingConnectionModule,
     PaymentReferenceModule,
     MoneyReceiptModule,
+    ReceiptLedgerModule,
   ],
   providers: [
     {
