@@ -8,6 +8,7 @@ import { HealthModule } from 'modules/health/health.module';
 import { OutboxModule } from 'modules/outbox/outbox.module';
 import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
 import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
+import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { PaymentReferenceModule } from 'modules/payment-reference/payment-refere
     HealthModule,
     ReceivingConnectionModule,
     PaymentReferenceModule,
+    MoneyReceiptModule,
   ],
   providers: [
     {

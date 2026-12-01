@@ -1,0 +1,3 @@
+export const MONEY_RECEIPT_DI_TOKEN = {
+  REPOSITORY: Symbol('MONEY_RECEIPT_REPOSITORY'),
+} as const;
