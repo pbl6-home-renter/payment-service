@@ -7,6 +7,7 @@ import { SecurityModule } from 'shared/security.module';
 import { HealthModule } from 'modules/health/health.module';
 import { OutboxModule } from 'modules/outbox/outbox.module';
 import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
+import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { ReceivingConnectionModule } from 'modules/receiving-connection/receivin
     OutboxModule,
     HealthModule,
     ReceivingConnectionModule,
+    PaymentReferenceModule,
   ],
   providers: [
     {
@@ -27,4 +29,4 @@ import { ReceivingConnectionModule } from 'modules/receiving-connection/receivin
     },
   ],
 })
-export class AppModule {}
+export class AppModule { }
