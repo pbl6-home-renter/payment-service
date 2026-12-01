@@ -6,6 +6,7 @@ import { SharedModule } from 'shared/shared.module';
 import { SecurityModule } from 'shared/security.module';
 import { HealthModule } from 'modules/health/health.module';
 import { OutboxModule } from 'modules/outbox/outbox.module';
+import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { OutboxModule } from 'modules/outbox/outbox.module';
     SecurityModule,
     OutboxModule,
     HealthModule,
+    ReceivingConnectionModule,
   ],
   providers: [
     {
