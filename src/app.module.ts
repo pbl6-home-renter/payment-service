@@ -10,6 +10,7 @@ import { ReceivingConnectionModule } from 'modules/receiving-connection/receivin
 import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
 import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
 import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
+import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.modul
     PaymentReferenceModule,
     MoneyReceiptModule,
     ReceiptLedgerModule,
+    InvoiceRefundModule,
   ],
   providers: [
     {

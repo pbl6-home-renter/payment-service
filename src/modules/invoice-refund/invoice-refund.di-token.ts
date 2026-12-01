@@ -1,0 +1,3 @@
+export const INVOICE_REFUND_DI_TOKEN = {
+  REPOSITORY: Symbol('INVOICE_REFUND_REPOSITORY'),
+} as const;
