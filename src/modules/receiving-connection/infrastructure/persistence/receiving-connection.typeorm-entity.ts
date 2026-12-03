@@ -19,6 +19,12 @@ export const RECEIVING_CONNECTION_CONSTRAINTS = {
   ['environment', 'providerAccountId'],
   { unique: true, where: "status IN ('active', 'monitored')" },
 )
+// SePay webhooks carry the account number, not the provider account id.
+@Index(
+  'IDX_receiving_connections_tracked_account_number',
+  ['environment', 'accountNumber'],
+  { where: "status IN ('active', 'monitored')" },
+)
 @Index('IDX_receiving_connections_landlord', ['landlordId'])
 @Index('IDX_receiving_connections_status_monitor_until', [
   'status',
