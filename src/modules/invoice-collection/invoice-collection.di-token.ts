@@ -1,0 +1,3 @@
+export const INVOICE_COLLECTION_DI_TOKEN = {
+  READ_MODEL: Symbol('INVOICE_COLLECTION_READ_MODEL'),
+} as const;
