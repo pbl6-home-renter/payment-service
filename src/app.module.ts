@@ -11,6 +11,7 @@ import { PaymentReferenceModule } from 'modules/payment-reference/payment-refere
 import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
 import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
 import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.module';
+import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.modul
     MoneyReceiptModule,
     ReceiptLedgerModule,
     InvoiceRefundModule,
+    InvoiceCollectionModule,
   ],
   providers: [
     {
@@ -35,4 +37,4 @@ import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.modul
     },
   ],
 })
-export class AppModule { }
+export class AppModule {}
