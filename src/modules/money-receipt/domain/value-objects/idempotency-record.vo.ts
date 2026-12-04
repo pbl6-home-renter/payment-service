@@ -14,15 +14,20 @@ export class IdempotencyRecord {
     readonly requestHash: string,
   ) {}
 
-  static of(key: string, requestHash: string): IdempotencyRecord {
-    if (!isValidUuid(key)) {
+  static parseKey(key: string | undefined): Uuid {
+    if (!isValidUuid(key, { allowNilAndMax: true })) {
       throw new ValidationException('Idempotency-Key must be a UUID');
     }
+    return key;
+  }
+
+  static of(key: string, requestHash: string): IdempotencyRecord {
+    const validatedKey = IdempotencyRecord.parseKey(key);
     const hash = requestHash?.toLowerCase();
     if (!SHA256_HEX.test(hash ?? '')) {
       throw new ValidationException('requestHash must be a SHA-256 hex digest');
     }
-    return new IdempotencyRecord(key as Uuid, hash);
+    return new IdempotencyRecord(validatedKey, hash);
   }
 
   matches(requestHash: string): boolean {
