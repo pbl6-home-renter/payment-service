@@ -1,5 +1,8 @@
 import { Uuid } from 'shared/domain/value-objects/uuid.vo';
-import { MoneyReceiptMethod } from '../enums/money-receipt-method.enum';
+import type {
+  ManualMoneyReceiptMethod,
+  MoneyReceiptMethod,
+} from '../enums/money-receipt-method.enum';
 import { MoneyReceiptReviewReason } from '../enums/money-receipt-review-reason.enum';
 import { MoneyReceiptSource } from '../enums/money-receipt-source.enum';
 import { MoneyReceiptStatus } from '../enums/money-receipt-status.enum';
@@ -56,7 +59,7 @@ export interface RecordSepayReceiptProps {
 
 export interface RecordManualReceiptProps {
   landlordId: Uuid;
-  method: MoneyReceiptMethod.CASH | MoneyReceiptMethod.EXTERNAL_TRANSFER;
+  method: ManualMoneyReceiptMethod;
   amount: VndAmount;
   occurredAt: Date;
   note?: string | null;

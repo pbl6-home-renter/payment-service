@@ -1,7 +1,10 @@
 import { AggregateRoot } from 'shared/domain/base/aggregate-root';
 import { ValidationException } from 'shared/domain/exceptions/validation.exception';
 import { generateUuid, Uuid } from 'shared/domain/value-objects/uuid.vo';
-import { MoneyReceiptMethod } from '../enums/money-receipt-method.enum';
+import {
+  MANUAL_MONEY_RECEIPT_METHODS,
+  MoneyReceiptMethod,
+} from '../enums/money-receipt-method.enum';
 import { MoneyReceiptReviewReason } from '../enums/money-receipt-review-reason.enum';
 import { MoneyReceiptSource } from '../enums/money-receipt-source.enum';
 import { MoneyReceiptStatus } from '../enums/money-receipt-status.enum';
@@ -116,10 +119,7 @@ export class MoneyReceipt extends AggregateRoot {
 
   /** Created unallocated; the P14-07a use case allocates it in the same transaction. */
   static recordManual(props: RecordManualReceiptProps): MoneyReceipt {
-    if (
-      props.method !== MoneyReceiptMethod.CASH &&
-      props.method !== MoneyReceiptMethod.EXTERNAL_TRANSFER
-    ) {
+    if (!MANUAL_MONEY_RECEIPT_METHODS.includes(props.method)) {
       throw new ValidationException(
         'Manual receipts are cash or external transfers',
       );

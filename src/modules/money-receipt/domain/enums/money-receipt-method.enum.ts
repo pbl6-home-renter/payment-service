@@ -3,3 +3,11 @@ export enum MoneyReceiptMethod {
   CASH = 'cash',
   EXTERNAL_TRANSFER = 'external_transfer',
 }
+
+export const MANUAL_MONEY_RECEIPT_METHODS = [
+  MoneyReceiptMethod.CASH,
+  MoneyReceiptMethod.EXTERNAL_TRANSFER,
+] as const;
+
+export type ManualMoneyReceiptMethod =
+  (typeof MANUAL_MONEY_RECEIPT_METHODS)[number];
