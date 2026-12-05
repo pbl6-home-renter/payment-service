@@ -4,7 +4,10 @@ import { LedgerEntry } from '../entities/ledger-entry.entity';
 
 /** Append-only: entries are never updated or deleted. */
 export interface LedgerEntryRepository {
-  /** Throws `ReceiptAlreadyAllocatedException` when the receipt already has an allocation. */
+  /**
+   * Throws `ReceiptAlreadyAllocatedException` when the receipt already has an allocation,
+   * and `LedgerIdempotencyConflictException` when the landlord's Idempotency-Key is taken.
+   */
   append(entry: LedgerEntry, context?: TransactionContext): Promise<void>;
 
   findAllocationByReceipt(

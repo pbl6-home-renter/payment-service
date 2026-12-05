@@ -11,6 +11,7 @@ const vndAmountTransformer = {
 
 export const LEDGER_ENTRY_CONSTRAINTS = {
   RECEIPT_ALLOCATION: 'UQ_receipt_ledger_entries_receipt_allocation',
+  LANDLORD_IDEMPOTENCY: 'UQ_receipt_ledger_entries_landlord_idempotency',
 } as const;
 
 @Entity('receipt_ledger_entries')
@@ -19,7 +20,7 @@ export const LEDGER_ENTRY_CONSTRAINTS = {
   where: "kind = 'allocation'",
 })
 @Index(
-  'UQ_receipt_ledger_entries_landlord_idempotency',
+  LEDGER_ENTRY_CONSTRAINTS.LANDLORD_IDEMPOTENCY,
   ['landlordId', 'idempotencyKey'],
   { unique: true, where: 'idempotency_key IS NOT NULL' },
 )
