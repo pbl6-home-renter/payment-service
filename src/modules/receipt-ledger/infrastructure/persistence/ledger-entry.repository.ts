@@ -7,6 +7,7 @@ import { PostgresErrorCode } from 'shared/infrastructure/database/postgres-error
 import { withTransaction } from 'shared/infrastructure/database/transaction/typeorm-transaction-context';
 import { LedgerEntry } from '../../domain/entities/ledger-entry.entity';
 import { LedgerEntryKind } from '../../domain/enums/ledger-entry-kind.enum';
+import { LedgerIdempotencyConflictException } from '../../domain/exceptions/ledger-idempotency-conflict.exception';
 import { ReceiptAlreadyAllocatedException } from '../../domain/exceptions/receipt-already-allocated.exception';
 import { LedgerEntryRepository } from '../../domain/repositories/ledger-entry.repository';
 import {
@@ -31,11 +32,12 @@ export class TypeOrmLedgerEntryRepository implements LedgerEntryRepository {
         LedgerEntryMapper.toPersistence(entry),
       );
     } catch (error) {
-      if (
-        uniqueViolationConstraint(error) ===
-        LEDGER_ENTRY_CONSTRAINTS.RECEIPT_ALLOCATION
-      ) {
+      const constraint = uniqueViolationConstraint(error);
+      if (constraint === LEDGER_ENTRY_CONSTRAINTS.RECEIPT_ALLOCATION) {
         throw new ReceiptAlreadyAllocatedException();
+      }
+      if (constraint === LEDGER_ENTRY_CONSTRAINTS.LANDLORD_IDEMPOTENCY) {
+        throw new LedgerIdempotencyConflictException();
       }
       throw error;
     }

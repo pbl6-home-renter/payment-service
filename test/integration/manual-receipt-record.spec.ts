@@ -21,6 +21,18 @@ import { AppValidationPipe } from 'shared/presentation/http/pipes/app-validation
 import { SecurityModule } from 'shared/security.module';
 import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
 import { InvoiceStatus } from 'modules/invoice-context/domain/enums/invoice-status.enum';
+import type { InvoiceRefundRepository } from 'modules/invoice-refund/domain/repositories/invoice-refund.repository';
+import { InvoiceRefund } from 'modules/invoice-refund/domain/entities/invoice-refund.entity';
+import { IdempotencyRecord as RefundIdempotency } from 'modules/invoice-refund/domain/value-objects/idempotency-record.vo';
+import { VndAmount as RefundVndAmount } from 'modules/invoice-refund/domain/value-objects/vnd-amount.vo';
+import { INVOICE_REFUND_DI_TOKEN } from 'modules/invoice-refund/invoice-refund.di-token';
+import { MoneyReceipt } from 'modules/money-receipt/domain/entities/money-receipt.entity';
+import type { MoneyReceiptRepository } from 'modules/money-receipt/domain/repositories/money-receipt.repository';
+import { VndAmount as ReceiptVndAmount } from 'modules/money-receipt/domain/value-objects/vnd-amount.vo';
+import { MONEY_RECEIPT_DI_TOKEN } from 'modules/money-receipt/money-receipt.di-token';
+import { LedgerEntry } from 'modules/receipt-ledger/domain/entities/ledger-entry.entity';
+import { AllocationSource } from 'modules/receipt-ledger/domain/enums/allocation-source.enum';
+import { VndAmount as LedgerVndAmount } from 'modules/receipt-ledger/domain/value-objects/vnd-amount.vo';
 import { MoneyReceiptTypeormEntity } from 'modules/money-receipt/infrastructure/persistence/money-receipt.typeorm-entity';
 import type { InvoiceCollectionLockRepository } from 'modules/receipt-ledger/domain/repositories/invoice-collection-lock.repository';
 import type { LedgerEntryRepository } from 'modules/receipt-ledger/domain/repositories/ledger-entry.repository';
@@ -587,5 +599,186 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
     }
     expect((await post(id, key)).status).toBe(201);
     expect(await counts()).toEqual(before.map((count) => count + 1));
+  });
+
+  describe('P14-07b manual adjustments', () => {
+    async function receiptOn(invoiceId: Uuid, body: object = cash) {
+      const result = await post(invoiceId, generateUuid(), body);
+      expect(result.status).toBe(201);
+      return (result.body.data as { id: string }).id;
+    }
+
+    function adjust(
+      receiptId: string,
+      delta: string,
+      key: string = generateUuid(),
+      reason = 'Counted wrong',
+      token = ownerToken,
+    ) {
+      return fetch(
+        paymentUrl +
+          '/api/v1/payments/manual-receipts/' +
+          receiptId +
+          '/adjustments',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token,
+            'Idempotency-Key': key,
+          },
+          body: JSON.stringify({ delta, reason }),
+        },
+      ).then(async (response) => ({
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      }));
+    }
+
+    it('appends signed adjustments and keeps the original receipt in history', async () => {
+      const id = invoice();
+      const receiptId = await receiptOn(id);
+
+      const up = await adjust(
+        receiptId,
+        '200000',
+        generateUuid(),
+        'Missed a note',
+      );
+      const down = await adjust(receiptId, '-1200000');
+      expect(up).toEqual({
+        status: 201,
+        body: {
+          statusCode: 201,
+          code: 'PAYMENT_MANUAL_ADJUSTMENT_RECORDED',
+          data: {
+            id: expect.any(String),
+            kind: 'adjustment',
+            amount: '200000',
+            receiptId,
+            reason: 'Missed a note',
+            occurredAt: expect.any(String),
+          },
+        },
+      });
+      expect(down.status).toBe(201);
+      expect(await adjust(receiptId, '-1')).toEqual(
+        failure(409, 'ADJUSTMENT_EXCEEDS_RECEIPT'),
+      );
+
+      const summary = (await get(id, 'summary')).body.data as Record<
+        string,
+        unknown
+      >;
+      expect(summary.collectedAmount).toBe('0');
+      const history = (await get(id, 'history')).body.data as {
+        items: Array<Record<string, unknown>>;
+      };
+      expect(history.items.map((item) => [item.kind, item.amount])).toEqual(
+        expect.arrayContaining([
+          ['receipt', cash.amount],
+          ['adjustment', '200000'],
+          ['adjustment', '-1200000'],
+        ]),
+      );
+      const stored = await database
+        .getRepository(LedgerEntryTypeormEntity)
+        .findBy({ receiptId: receiptId as Uuid });
+      expect(stored.filter((row) => row.kind === 'adjustment')).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ actorId: owner, reason: 'Missed a note' }),
+        ]),
+      );
+    });
+
+    it('lets only one of two racing reductions pass when both would go negative', async () => {
+      const receiptId = await receiptOn(invoice());
+      const results = await Promise.all([
+        adjust(receiptId, '-700000'),
+        adjust(receiptId, '-700000'),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    });
+
+    it('replays the same key and payload, rejects a different payload', async () => {
+      const receiptId = await receiptOn(invoice());
+      const key = generateUuid();
+      const [first, second] = await Promise.all([
+        adjust(receiptId, '-100000', key),
+        adjust(receiptId, '-100000', key),
+      ]);
+      expect(second.body.data).toEqual(first.body.data);
+      expect(await adjust(receiptId, '-200000', key)).toEqual(
+        failure(409, 'IDEMPOTENCY_KEY_REUSED'),
+      );
+    });
+
+    it('refuses SePay receipts, other landlords and invalid deltas', async () => {
+      const id = invoice();
+      const receipts = app.get<MoneyReceiptRepository>(
+        MONEY_RECEIPT_DI_TOKEN.REPOSITORY,
+      );
+      const ledger = app.get<LedgerEntryRepository>(
+        RECEIPT_LEDGER_DI_TOKEN.LEDGER_ENTRY_REPOSITORY,
+      );
+      const { receipt: sepay } = await receipts.insertOnce(
+        MoneyReceipt.recordSepay({
+          providerTransactionId: generateUuid(),
+          amount: ReceiptVndAmount.of(1_000_000),
+          occurredAt: new Date(),
+          landlordId: owner,
+          receivingConnectionId: generateUuid(),
+        }),
+      );
+      await ledger.append(
+        LedgerEntry.allocate({
+          receiptId: sepay.id,
+          invoiceId: id,
+          landlordId: owner,
+          amount: LedgerVndAmount.of(1_000_000),
+          source: AllocationSource.AUTO,
+          occurredAt: sepay.occurredAt,
+        }),
+      );
+      expect(await adjust(sepay.id, '-1')).toEqual(
+        failure(409, 'RECEIPT_NOT_MANUAL'),
+      );
+
+      const receiptId = await receiptOn(id);
+      expect(
+        await adjust(receiptId, '-1', generateUuid(), 'x', otherToken),
+      ).toEqual(failure(404, 'RECEIPT_NOT_FOUND'));
+      expect((await adjust(receiptId, '0')).status).toBe(422);
+      expect((await adjust(receiptId, '-1', generateUuid(), '  ')).status).toBe(
+        422,
+      );
+    });
+
+    it('keeps an existing refund within the excess left after a reduction', async () => {
+      // 4M collected on a 3M invoice; 800k of the 1M excess refunded.
+      const id = invoice();
+      const receiptId = await receiptOn(id);
+      await receiptOn(id, transfer);
+      await receiptOn(id);
+      const refunds = app.get<InvoiceRefundRepository>(
+        INVOICE_REFUND_DI_TOKEN.REPOSITORY,
+      );
+      await refunds.insertOnce(
+        InvoiceRefund.record({
+          invoiceId: id,
+          landlordId: owner,
+          amount: RefundVndAmount.of(800_000),
+          occurredAt: new Date(),
+          actorId: owner,
+          reason: 'Returned the extra cash',
+          idempotency: RefundIdempotency.of(generateUuid(), 'b'.repeat(64)),
+        }),
+      );
+
+      expect(await adjust(receiptId, '-200001')).toEqual(
+        failure(409, 'ADJUSTMENT_CONFLICTS_REFUND'),
+      );
+      expect((await adjust(receiptId, '-200000')).status).toBe(201);
+    });
   });
 });

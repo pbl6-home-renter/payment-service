@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MoneyReceiptMethod } from 'modules/money-receipt/domain/enums/money-receipt-method.enum';
+import { LedgerEntry } from 'modules/receipt-ledger/domain/entities/ledger-entry.entity';
 import { InvoiceHistoryRecord } from '../../../application/models/invoice-history-record.model';
 import { InvoiceHistoryKind } from '../../../domain/enums/invoice-history-kind.enum';
 
@@ -40,6 +41,18 @@ export class PaymentHistoryItemResponseDto {
 
   @ApiProperty({ format: 'date-time' })
   occurredAt: string;
+
+  /** A just-recorded (or replayed) adjustment, shaped like its history row. */
+  static fromAdjustment(entry: LedgerEntry): PaymentHistoryItemResponseDto {
+    return {
+      id: entry.id,
+      kind: InvoiceHistoryKind.ADJUSTMENT,
+      amount: String(entry.amount.value),
+      receiptId: entry.receiptId,
+      reason: entry.reason ?? undefined,
+      occurredAt: entry.occurredAt.toISOString(),
+    };
+  }
 
   /** Only the fields of the item's kind: the contract sets `additionalProperties: false`. */
   static fromRecord(
