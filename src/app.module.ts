@@ -12,6 +12,7 @@ import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
 import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
 import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.module';
 import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
+import { SepayWebhookModule } from 'modules/sepay-webhook/sepay-webhook.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-coll
     ReceiptLedgerModule,
     InvoiceRefundModule,
     InvoiceCollectionModule,
+    SepayWebhookModule,
   ],
   providers: [
     {

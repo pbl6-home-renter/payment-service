@@ -3,7 +3,7 @@ import { Logger, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
-import { json, urlencoded } from 'express';
+import { json, urlencoded, type Express } from 'express';
 import { AppModule } from './app.module';
 import { requestBodyErrorMiddleware } from 'shared/presentation/http/middleware/request-body-error.middleware';
 import { createRequestBodyNormalizeMiddleware } from 'shared/presentation/http/middleware/request-body-normalize.middleware';
@@ -14,6 +14,8 @@ import { ApiConfigService } from 'shared/infrastructure/config/api-config.servic
 import { SharedModule } from 'shared/shared.module';
 import { createRequestBodyVerifier } from 'shared/presentation/http/middleware/request-body-verify.util';
 import { ServiceConstants } from 'config/service.constants';
+import { SEPAY_WEBHOOK_PATH } from 'modules/sepay-webhook/presentation/http/constants/sepay-webhook.constants';
+import { sepayWebhookRawBody } from 'modules/sepay-webhook/presentation/http/middleware/sepay-webhook-raw-body.middleware';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -28,11 +30,16 @@ async function bootstrap() {
 
   // `internal/*` (service-to-service) stays outside the prefix the gateway routes.
   // CORS is handled by the API Gateway only.
-  app.setGlobalPrefix('api/v1', {
+  const apiPrefix = 'api/v1';
+  app.setGlobalPrefix(apiPrefix, {
     exclude: [{ path: 'internal/(.*)', method: RequestMethod.ALL }],
   });
 
   app.useGlobalPipes(new AppValidationPipe());
+
+  // SePay signs the exact bytes, so read the webhook before the JSON parser.
+  const expressApp: Express = app.getHttpAdapter().getInstance();
+  expressApp.post(`/${apiPrefix}/${SEPAY_WEBHOOK_PATH}`, sepayWebhookRawBody);
 
   const emptyBodyRequests = new WeakSet<IncomingMessage>();
   const verifyRequestBody = createRequestBodyVerifier(emptyBodyRequests);

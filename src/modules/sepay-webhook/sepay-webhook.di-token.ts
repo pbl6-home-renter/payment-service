@@ -1,0 +1,4 @@
+export const SEPAY_WEBHOOK_DI_TOKEN = {
+  SECRET: Symbol('SEPAY_WEBHOOK_SECRET'),
+  INGEST: Symbol('SEPAY_WEBHOOK_INGEST'),
+} as const;
