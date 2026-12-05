@@ -19,6 +19,9 @@ export interface ReceivingConnectionRepository {
 
   findActiveByLandlord(landlordId: Uuid): Promise<ReceivingConnection | null>;
 
+  /** Serializes changes even when the landlord has yet to configure an account. */
+  lockByLandlord(landlordId: Uuid, context: TransactionContext): Promise<void>;
+
   /** Locks the landlord's active connection so account changes run one at a time. */
   findActiveByLandlordForUpdate(
     landlordId: Uuid,
@@ -31,6 +34,14 @@ export interface ReceivingConnectionRepository {
     providerAccountId: string,
     context?: TransactionContext,
   ): Promise<ReceivingConnection | null>;
+
+  /** D111 reserves the account to its original landlord, including closed history. */
+  existsAssignedToAnotherLandlord(
+    environment: PaymentEnvironment,
+    providerAccountId: string,
+    landlordId: Uuid,
+    context: TransactionContext,
+  ): Promise<boolean>;
 
   findMonitoredByLandlordAndProviderAccount(
     landlordId: Uuid,

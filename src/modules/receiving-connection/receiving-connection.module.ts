@@ -1,18 +1,22 @@
 import { Module } from '@nestjs/common';
+import { CqrsModule } from '@nestjs/cqrs';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import axios, { AxiosInstance } from 'axios';
 import { ApiConfigService } from 'shared/infrastructure/config/api-config.service';
+import { ReceivingAccountSaveCommandHandler } from './application/commands/receiving-account-save/receiving-account-save.command.handler';
+import { ReceivingAccountGetQueryHandler } from './application/queries/receiving-account-get/receiving-account-get.query.handler';
 import { SepayHttpAccountReader } from './infrastructure/http/sepay-account.reader';
 import { TypeOrmReceivingConnectionRepository } from './infrastructure/persistence/receiving-connection.repository';
 import { ReceivingConnectionTypeormEntity } from './infrastructure/persistence/receiving-connection.typeorm-entity';
+import { ReceivingAccountController } from './presentation/http/controllers/receiving-account.controller';
 import { RECEIVING_CONNECTION_DI_TOKEN } from './receiving-connection.di-token';
 
-/**
- * Verified receiving accounts: persistence (P14-03b) and SePay account lookup (P14-04a).
- * Use cases live in P14-04b.
- */
 @Module({
-  imports: [TypeOrmModule.forFeature([ReceivingConnectionTypeormEntity])],
+  imports: [
+    CqrsModule,
+    TypeOrmModule.forFeature([ReceivingConnectionTypeormEntity]),
+  ],
+  controllers: [ReceivingAccountController],
   providers: [
     {
       provide: RECEIVING_CONNECTION_DI_TOKEN.REPOSITORY,
@@ -28,6 +32,8 @@ import { RECEIVING_CONNECTION_DI_TOKEN } from './receiving-connection.di-token';
       provide: RECEIVING_CONNECTION_DI_TOKEN.SEPAY_ACCOUNT_READER,
       useClass: SepayHttpAccountReader,
     },
+    ReceivingAccountGetQueryHandler,
+    ReceivingAccountSaveCommandHandler,
   ],
   exports: [RECEIVING_CONNECTION_DI_TOKEN.REPOSITORY],
 })
