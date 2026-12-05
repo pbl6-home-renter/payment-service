@@ -12,6 +12,7 @@ import { AuthConfig } from './auth.config';
 import { PeerServicesConfig } from './peer-services.config';
 import { FcmConfig } from './fcm.config';
 import { SmtpConfig } from './smtp.config';
+import { SepayConfig } from './sepay.config';
 
 @Injectable()
 export class ApiConfigService {
@@ -199,6 +200,34 @@ export class ApiConfigService {
         this.configService,
         'EMAIL_DELIVERY_RETENTION_MS',
         7776000000,
+      ),
+    };
+  }
+
+  get sepay(): SepayConfig {
+    return {
+      apiBaseUrl: getConfigString(
+        this.configService,
+        'SEPAY_API_BASE',
+        'https://userapi-sandbox.sepay.vn',
+      ),
+      // Empty token does not block boot; SePay lookups fail with DEPENDENCY_UNAVAILABLE.
+      apiToken: getConfigString(
+        this.configService,
+        'SEPAY_SANDBOX_API_TOKEN',
+        '',
+      ),
+      timeoutMs: getConfigNumber(this.configService, 'SEPAY_TIMEOUT_MS', 5000),
+      maxRetries: getConfigNumber(this.configService, 'SEPAY_MAX_RETRIES', 2),
+      retryDelayMs: getConfigNumber(
+        this.configService,
+        'SEPAY_RETRY_DELAY_MS',
+        300,
+      ),
+      maxRetryAfterMs: getConfigNumber(
+        this.configService,
+        'SEPAY_MAX_RETRY_AFTER_MS',
+        2000,
       ),
     };
   }
