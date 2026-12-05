@@ -4,6 +4,7 @@ import {
   getConfigBoolean,
   getConfigNumber,
   getConfigString,
+  getConfigValue,
 } from './config-value';
 import { DatabaseConfig, resolveDatabaseConfig } from './database.config';
 import { OutboxConfig } from 'shared/application/messaging/outbox.config';
@@ -230,6 +231,15 @@ export class ApiConfigService {
         2000,
       ),
     };
+  }
+
+  get sepayWebhookSecret(): string {
+    const secret = getConfigValue(
+      this.configService,
+      'SEPAY_WEBHOOK_SECRET',
+      '',
+    );
+    return secret.trim() === 'replace_with_webhook_hmac_secret' ? '' : secret;
   }
 
   get publicAppUrl(): string {
