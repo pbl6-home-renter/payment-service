@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThanOrEqual, QueryFailedError, Repository } from 'typeorm';
+import { LessThanOrEqual, Not, QueryFailedError, Repository } from 'typeorm';
 import { TransactionContext } from 'shared/domain/repositories/transaction-context';
 import { Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { PostgresErrorCode } from 'shared/infrastructure/database/postgres-error-code';
@@ -58,6 +58,16 @@ export class TypeOrmReceivingConnectionRepository implements ReceivingConnection
     return raw ? ReceivingConnectionMapper.toDomain(raw) : null;
   }
 
+  async lockByLandlord(
+    landlordId: Uuid,
+    context: TransactionContext,
+  ): Promise<void> {
+    await withTransaction(this.repository, context).query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('receiving-account:' || $1::uuid::text, 0))",
+      [landlordId],
+    );
+  }
+
   async findActiveByLandlordForUpdate(
     landlordId: Uuid,
     context: TransactionContext,
@@ -89,6 +99,19 @@ export class TypeOrmReceivingConnectionRepository implements ReceivingConnection
       ],
     });
     return raw ? ReceivingConnectionMapper.toDomain(raw) : null;
+  }
+
+  existsAssignedToAnotherLandlord(
+    environment: PaymentEnvironment,
+    providerAccountId: string,
+    landlordId: Uuid,
+    context: TransactionContext,
+  ): Promise<boolean> {
+    return withTransaction(this.repository, context).existsBy({
+      environment,
+      providerAccountId,
+      landlordId: Not(landlordId),
+    });
   }
 
   async findMonitoredByLandlordAndProviderAccount(
