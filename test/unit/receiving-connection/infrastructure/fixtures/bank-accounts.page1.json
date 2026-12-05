@@ -1,0 +1,52 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "account_holder_name": "NGUYEN VAN A",
+      "account_number": "0000001234",
+      "accumulated": 0,
+      "label": "Test ACB",
+      "account_type": "personal",
+      "active": 1,
+      "bank_short_name": "ACB",
+      "bank_full_name": "Asia Commercial Joint Stock Bank",
+      "bank_bin": "970416",
+      "bank_code": "ACB",
+      "connection_type": "api",
+      "official_va_supported": true,
+      "va_only": false
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "account_holder_name": "TRAN THI B",
+      "account_number": "0000005678",
+      "active": 1,
+      "bank_short_name": "Vietcombank",
+      "bank_bin": "970436",
+      "bank_code": "VCB",
+      "connection_type": "api",
+      "official_va_supported": true,
+      "va_only": true
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "account_holder_name": "LE VAN C",
+      "account_number": "10000001234",
+      "active": 0,
+      "bank_short_name": "MBBank",
+      "bank_bin": "970422",
+      "bank_code": "MB",
+      "va_only": false
+    }
+  ],
+  "meta": {
+    "pagination": {
+      "total": 4,
+      "per_page": 3,
+      "current_page": 1,
+      "last_page": 2,
+      "has_more": true
+    }
+  }
+}
