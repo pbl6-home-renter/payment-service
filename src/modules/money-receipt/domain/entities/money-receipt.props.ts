@@ -42,6 +42,11 @@ export interface MoneyReceiptProps {
   updatedAt: Date;
 }
 
+export type SepayReceiptQuarantineReason =
+  | MoneyReceiptReviewReason.UNKNOWN_ACCOUNT
+  | MoneyReceiptReviewReason.MISSING_SOURCE_KEY
+  | MoneyReceiptReviewReason.AMBIGUOUS;
+
 export interface RecordSepayReceiptProps {
   providerTransactionId: string;
   providerAccountId?: string | null;
@@ -55,6 +60,7 @@ export interface RecordSepayReceiptProps {
   /** Resolved from the tracked receiving connection, when known. */
   landlordId?: Uuid | null;
   receivingConnectionId?: Uuid | null;
+  quarantineReason?: SepayReceiptQuarantineReason;
 }
 
 export interface RecordManualReceiptProps {

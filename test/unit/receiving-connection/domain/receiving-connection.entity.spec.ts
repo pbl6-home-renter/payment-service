@@ -22,17 +22,25 @@ function createConnection(): ReceivingConnection {
 }
 
 describe('BankAccount', () => {
-  it('normalizes the bank code and masks the account number', () => {
-    const account = BankAccount.create({
-      bankCode: ' vcb ',
-      accountNumber: ' 0123456789 ',
-      accountName: 'NGUYEN VAN A',
-    });
+  it.each([
+    [' vcb ', 'VCB'],
+    [' Vietcombank ', 'VCB'],
+    [' MBBank ', 'MB'],
+    [' acb ', 'ACB'],
+  ])(
+    'normalizes %s to %s and masks the account number',
+    (bankCode, expected) => {
+      const account = BankAccount.create({
+        bankCode,
+        accountNumber: ' 0123456789 ',
+        accountName: 'NGUYEN VAN A',
+      });
 
-    expect(account.bankCode).toBe('VCB');
-    expect(account.accountNumber).toBe('0123456789');
-    expect(account.masked()).toBe('******6789');
-  });
+      expect(account.bankCode).toBe(expected);
+      expect(account.accountNumber).toBe('0123456789');
+      expect(account.masked()).toBe('******6789');
+    },
+  );
 
   it('rejects blank fields', () => {
     expect(() =>

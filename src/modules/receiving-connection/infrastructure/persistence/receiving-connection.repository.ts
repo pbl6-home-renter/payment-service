@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThanOrEqual, Not, QueryFailedError, Repository } from 'typeorm';
+import {
+  In,
+  LessThanOrEqual,
+  MoreThan,
+  Not,
+  QueryFailedError,
+  Repository,
+} from 'typeorm';
 import { TransactionContext } from 'shared/domain/repositories/transaction-context';
 import { Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { PostgresErrorCode } from 'shared/infrastructure/database/postgres-error-code';
@@ -11,6 +18,7 @@ import { ReceivingConnectionStatus } from '../../domain/enums/receiving-connecti
 import { PaymentAccountAlreadyAssignedException } from '../../domain/exceptions/payment-account-already-assigned.exception';
 import { ReceivingConnectionConcurrentChangeException } from '../../domain/exceptions/receiving-connection-concurrent-change.exception';
 import { ReceivingConnectionRepository } from '../../domain/repositories/receiving-connection.repository';
+import { BankCode } from '../../domain/value-objects/bank-code.vo';
 import { ReceivingConnectionMapper } from './mappers/receiving-connection.mapper';
 import {
   RECEIVING_CONNECTION_CONSTRAINTS,
@@ -99,6 +107,32 @@ export class TypeOrmReceivingConnectionRepository implements ReceivingConnection
       ],
     });
     return raw ? ReceivingConnectionMapper.toDomain(raw) : null;
+  }
+
+  async findMatchableByBankAccount(
+    environment: PaymentEnvironment,
+    bankCode: BankCode,
+    accountNumber: string,
+    now: Date,
+    context: TransactionContext,
+  ): Promise<ReceivingConnection[]> {
+    const account = {
+      environment,
+      bankCode: In(bankCode.equivalentValues()),
+      accountNumber,
+    };
+    const rows = await withTransaction(this.repository, context).find({
+      where: [
+        { ...account, status: ReceivingConnectionStatus.ACTIVE },
+        {
+          ...account,
+          status: ReceivingConnectionStatus.MONITORED,
+          monitorUntil: MoreThan(now),
+        },
+      ],
+      take: 2,
+    });
+    return rows.map(ReceivingConnectionMapper.toDomain);
   }
 
   existsAssignedToAnotherLandlord(
