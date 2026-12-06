@@ -80,16 +80,16 @@ export class MoneyReceipt extends AggregateRoot {
       props.bankReference,
     );
     const knownAccount = Boolean(
-      props.landlordId && props.receivingConnectionId,
+      !props.quarantineReason &&
+      props.landlordId &&
+      props.receivingConnectionId,
     );
 
-    let status = MoneyReceiptStatus.NEEDS_REVIEW;
-    let reviewReason: MoneyReceiptReviewReason | null = null;
-    if (!sourceKey) {
-      status = MoneyReceiptStatus.QUARANTINED;
+    let reviewReason: MoneyReceiptReviewReason | null =
+      props.quarantineReason ?? null;
+    if (reviewReason === null && !sourceKey) {
       reviewReason = MoneyReceiptReviewReason.MISSING_SOURCE_KEY;
-    } else if (!knownAccount) {
-      status = MoneyReceiptStatus.QUARANTINED;
+    } else if (reviewReason === null && !knownAccount) {
       reviewReason = MoneyReceiptReviewReason.UNKNOWN_ACCOUNT;
     }
 
@@ -109,7 +109,9 @@ export class MoneyReceipt extends AggregateRoot {
       content: props.content ?? null,
       note: null,
       rawPayload: props.rawPayload ?? null,
-      status,
+      status: reviewReason
+        ? MoneyReceiptStatus.QUARANTINED
+        : MoneyReceiptStatus.NEEDS_REVIEW,
       reviewReason,
       candidateInvoiceId: null,
       idempotency: null,

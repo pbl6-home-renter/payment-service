@@ -1,11 +1,12 @@
 import { ValidationException } from 'shared/domain/exceptions/validation.exception';
 
 const PREFIX = 'sepay';
+const MAX_LENGTH = 255;
 
 /**
  * Identity of one SePay transaction shared by the webhook and API v2, so both
- * channels store it once. Assumed `(providerAccountId, bankReference)` per P14-01;
- * change only this class if the PoC proves another key.
+ * channels store it once. P14-01 records PM approval of the assumed pair
+ * `(providerAccountId, bankReference)` pending sandbox PoC confirmation.
  */
 export class SepaySourceKey {
   private constructor(readonly value: string) {}
@@ -26,9 +27,11 @@ export class SepaySourceKey {
     providerAccountId?: string | null,
     bankReference?: string | null,
   ): SepaySourceKey | null {
-    return providerAccountId?.trim() && bankReference?.trim()
-      ? SepaySourceKey.of(providerAccountId, bankReference)
-      : null;
+    if (!providerAccountId?.trim() || !bankReference?.trim()) {
+      return null;
+    }
+    const key = SepaySourceKey.of(providerAccountId, bankReference);
+    return key.value.length <= MAX_LENGTH ? key : null;
   }
 
   static fromValue(value: string): SepaySourceKey {

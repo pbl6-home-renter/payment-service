@@ -1,11 +1,12 @@
 import { ValidationException } from 'shared/domain/exceptions/validation.exception';
+import { BankCode } from './bank-code.vo';
 
 const VISIBLE_DIGITS = 4;
 
 /** Bank account a landlord receives money on. Only the owner may see the full number. */
 export class BankAccount {
   private constructor(
-    readonly bankCode: string,
+    private readonly code: BankCode,
     readonly accountNumber: string,
     readonly accountName: string,
   ) {}
@@ -16,10 +17,14 @@ export class BankAccount {
     accountName: string;
   }): BankAccount {
     return new BankAccount(
-      requireText('bankCode', props.bankCode).toUpperCase(),
+      BankCode.create(props.bankCode),
       requireText('accountNumber', props.accountNumber),
       requireText('accountName', props.accountName),
     );
+  }
+
+  get bankCode(): string {
+    return this.code.value;
   }
 
   /** Account number safe for events, logs and non-owner views, e.g. `******6789`. */
@@ -33,8 +38,7 @@ export class BankAccount {
 
   equals(other: BankAccount): boolean {
     return (
-      this.bankCode === other.bankCode &&
-      this.accountNumber === other.accountNumber
+      this.code.equals(other.code) && this.accountNumber === other.accountNumber
     );
   }
 }

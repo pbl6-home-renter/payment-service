@@ -2,6 +2,7 @@ import { TransactionContext } from 'shared/domain/repositories/transaction-conte
 import { Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { ReceivingConnection } from '../entities/receiving-connection.entity';
 import { PaymentEnvironment } from '../enums/payment-environment.enum';
+import { BankCode } from '../value-objects/bank-code.vo';
 
 export interface ReceivingConnectionRepository {
   /**
@@ -34,6 +35,15 @@ export interface ReceivingConnectionRepository {
     providerAccountId: string,
     context?: TransactionContext,
   ): Promise<ReceivingConnection | null>;
+
+  /** Up to two eligible matches, enough to distinguish an ambiguous bank account. */
+  findMatchableByBankAccount(
+    environment: PaymentEnvironment,
+    bankCode: BankCode,
+    accountNumber: string,
+    now: Date,
+    context: TransactionContext,
+  ): Promise<ReceivingConnection[]>;
 
   /** D111 reserves the account to its original landlord, including closed history. */
   existsAssignedToAnotherLandlord(
