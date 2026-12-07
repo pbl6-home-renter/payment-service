@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { InvoiceRefund } from 'modules/invoice-refund/domain/entities/invoice-refund.entity';
 import { MoneyReceiptMethod } from 'modules/money-receipt/domain/enums/money-receipt-method.enum';
 import { LedgerEntry } from 'modules/receipt-ledger/domain/entities/ledger-entry.entity';
 import { InvoiceHistoryRecord } from '../../../application/models/invoice-history-record.model';
@@ -51,6 +52,17 @@ export class PaymentHistoryItemResponseDto {
       receiptId: entry.receiptId,
       reason: entry.reason ?? undefined,
       occurredAt: entry.occurredAt.toISOString(),
+    };
+  }
+
+  /** A just-recorded (or replayed) refund, shaped like its history row. */
+  static fromRefund(refund: InvoiceRefund): PaymentHistoryItemResponseDto {
+    return {
+      id: refund.id,
+      kind: InvoiceHistoryKind.REFUND,
+      amount: String(refund.amount.value),
+      reason: refund.reason,
+      occurredAt: refund.occurredAt.toISOString(),
     };
   }
 

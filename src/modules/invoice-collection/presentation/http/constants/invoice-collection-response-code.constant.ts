@@ -5,4 +5,5 @@ export class InvoiceCollectionResponseCodeConstant {
     'PAYMENT_MANUAL_ADJUSTMENT_RECORDED';
   static readonly PAYMENT_MANUAL_RECEIPT_RECORDED =
     'PAYMENT_MANUAL_RECEIPT_RECORDED';
+  static readonly PAYMENT_REFUND_RECORDED = 'PAYMENT_REFUND_RECORDED';
 }
