@@ -229,13 +229,15 @@ describe('P14-06b SePay webhook receipt inbox (PostgreSQL)', () => {
     const bothReady = new Promise<void>((resolve) => {
       releaseInserts = resolve;
     });
-    const insertOnce = receipts.insertOnce.bind(receipts);
+    const lock = receipts.lockSepayIdentity.bind(receipts);
     let arrivals = 0;
-    jest.spyOn(receipts, 'insertOnce').mockImplementation(async (...args) => {
-      if (++arrivals === 2) releaseInserts();
-      await bothReady;
-      return insertOnce(...args);
-    });
+    jest
+      .spyOn(receipts, 'lockSepayIdentity')
+      .mockImplementation(async (...args) => {
+        if (++arrivals === 2) releaseInserts();
+        await bothReady;
+        return lock(...args);
+      });
 
     const outcomes = await Promise.all([
       post(payment(102)),

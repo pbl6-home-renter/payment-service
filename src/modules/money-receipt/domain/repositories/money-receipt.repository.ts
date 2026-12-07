@@ -43,6 +43,18 @@ export interface MoneyReceiptRepository {
     context?: TransactionContext,
   ): Promise<MoneyReceipt | null>;
 
+  /** Serializes receipt resolution and alias writes for one SePay transaction ID. */
+  lockSepayIdentity(
+    providerTransactionId: string,
+    context: TransactionContext,
+  ): Promise<void>;
+
+  recordSepayIdentity(
+    receiptId: Uuid,
+    providerTransactionId: string,
+    context: TransactionContext,
+  ): Promise<void>;
+
   findByLandlordIdempotencyKey(
     landlordId: Uuid,
     idempotencyKey: Uuid,

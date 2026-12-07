@@ -216,7 +216,7 @@ describe('P14-07d review and allocation API (PostgreSQL)', () => {
 
   beforeEach(async () => {
     await database.query(
-      'TRUNCATE receipt_ledger_entries, money_receipts, receiving_connections, invoice_collection_locks',
+      'TRUNCATE receipt_ledger_entries, money_receipt_sepay_identities, money_receipts, receiving_connections, invoice_collection_locks',
     );
     invoices.clear();
     tenancyCalls.length = 0;

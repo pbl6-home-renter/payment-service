@@ -125,6 +125,7 @@ export class TypeOrmReceivingConnectionRepository implements ReceivingConnection
       environment,
       bankCode: In(bankCode.equivalentValues()),
       accountNumber,
+      isDeleted: false,
     };
     const rows = await withTransaction(this.repository, context).find({
       where: [

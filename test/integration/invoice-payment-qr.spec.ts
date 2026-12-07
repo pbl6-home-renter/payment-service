@@ -231,7 +231,7 @@ describe('P14-05b invoice payment QR (PostgreSQL)', () => {
     tenancyStatus = undefined;
     lastInvoiceAction = null;
     await db.query(
-      'TRUNCATE payment_qr_issuances, payment_references, receiving_connections, invoice_collection_locks, receipt_ledger_entries, money_receipts',
+      'TRUNCATE payment_qr_issuances, payment_references, receiving_connections, invoice_collection_locks, receipt_ledger_entries, money_receipt_sepay_identities, money_receipts',
     );
   });
 

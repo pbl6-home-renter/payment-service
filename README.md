@@ -12,3 +12,18 @@ Payment Service is a NestJS service scaffold intended for deployment. It current
 Existing Web and Tenancy payment integrations in other repositories still call routes that this scaffold does not provide. Deploying this scaffold only verifies the service/container setup; invoice payment screens and issued-invoice cancellation cannot be accepted until the corresponding Payment tasks are complete.
 
 The copied outbox and audit infrastructure requires its database tables before those workers can operate. Add and review migrations in the assigned foundation task before treating this service as operational. SePay credentials are only placeholders in `.env.example`.
+
+## SePay sandbox reconciliation
+
+Run the Payment migrations and configure `SEPAY_SANDBOX_API_TOKEN` for the Test Mode account. The scheduler runs every 60 seconds by default when a sandbox token is configured. `SEPAY_RECONCILIATION_ENABLED` and `SEPAY_RECONCILIATION_INTERVAL_MS` control the scheduler.
+
+Each cycle reads up to one day per eligible account, overlaps the last 15 minutes, and leaves a one-minute delay for provider data to settle. The first cycle starts from the receiving connection's creation time with the same overlap. A failed read, incomplete pagination, or failed ingest or match leaves the checkpoint for replay.
+
+To recover an older interval, run the backfill with the SePay API v2 bank account ID and inclusive ISO 8601 timestamps at whole-second precision. The account must be active or within its monitoring window.
+
+```sh
+npm run sepay:backfill -- <provider-account-id> 2026-12-01T00:00:00Z 2026-12-03T00:00:00Z
+npm run sepay:backfill:prod -- <provider-account-id> 2026-12-01T00:00:00Z 2026-12-03T00:00:00Z
+```
+
+Backfill uses the same receipt ingest and matcher and leaves the periodic checkpoint untouched. Retry the same interval after a failed run. Cross-channel correlation uses the PM-approved P14-01 assumption that the account ID and bank reference agree between the webhook and API v2.
