@@ -1,10 +1,12 @@
 import { AggregateRoot } from 'shared/domain/base/aggregate-root';
 import { generateUuid, Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { InvoiceCollectionState } from '../enums/invoice-collection-state.enum';
+import { CancellationNotReservedException } from '../exceptions/cancellation-not-reserved.exception';
 import { InvoiceHasReceiptsException } from '../exceptions/invoice-has-receipts.exception';
 import { InvoiceNotIssuedException } from '../exceptions/invoice-not-issued.exception';
 import { InvoicePaymentClosingException } from '../exceptions/invoice-payment-closing.exception';
-import { VoidCancellationMismatchException } from '../exceptions/void-cancellation-mismatch.exception';
+import { VoidOutcomeConflictException } from '../exceptions/void-outcome-conflict.exception';
+import { VoidReservationReusedException } from '../exceptions/void-reservation-reused.exception';
 import { InvoiceCollectionLockProps } from './invoice-collection-lock.props';
 
 /**
@@ -67,11 +69,15 @@ export class InvoiceCollectionLock extends AggregateRoot {
 
   /**
    * Holds the invoice for a Tenancy cancellation. Refused when money was already
-   * collected. Repeating the same cancellation is a no-op.
+   * collected. Repeating the same cancellation is a no-op; a released cancellation
+   * cannot hold the invoice again.
    */
   reserveVoid(cancellationId: Uuid, effectiveCollected: number): void {
-    if (this._cancellationId === cancellationId && !this.canAllocate()) {
-      return;
+    if (this._cancellationId === cancellationId) {
+      if (!this.canAllocate()) {
+        return;
+      }
+      throw new VoidReservationReusedException(cancellationId);
     }
     this.assertCanAllocate();
     if (effectiveCollected > 0) {
@@ -83,21 +89,28 @@ export class InvoiceCollectionLock extends AggregateRoot {
 
   /**
    * Tenancy reports the cancellation outcome. Success voids the invoice; failure
-   * reopens it so held money is allocated again. Repeating the same outcome is a no-op.
+   * reopens it so held money is allocated again. Returns whether the state changed:
+   * repeating the same outcome is a no-op, the opposite outcome is refused.
    */
-  completeVoid(cancellationId: Uuid, succeeded: boolean): void {
-    if (this._cancellationId !== cancellationId) {
-      throw new VoidCancellationMismatchException(cancellationId);
-    }
+  completeVoid(cancellationId: Uuid, succeeded: boolean): boolean {
+    this.assertHeldBy(cancellationId);
     const target = succeeded
       ? InvoiceCollectionState.VOIDED
       : InvoiceCollectionState.OPEN;
     if (this._state === target) {
-      return;
+      return false;
     }
     if (this._state !== InvoiceCollectionState.VOID_PENDING) {
-      throw new VoidCancellationMismatchException(cancellationId);
+      throw new VoidOutcomeConflictException(cancellationId);
     }
     this._state = target;
+    return true;
+  }
+
+  /** Throws unless `cancellationId` holds (or last held) this invoice. */
+  assertHeldBy(cancellationId: Uuid): void {
+    if (this._cancellationId !== cancellationId) {
+      throw new CancellationNotReservedException(cancellationId);
+    }
   }
 }

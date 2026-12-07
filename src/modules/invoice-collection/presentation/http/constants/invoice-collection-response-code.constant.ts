@@ -9,4 +9,6 @@ export class InvoiceCollectionResponseCodeConstant {
   static readonly PAYMENT_MANUAL_RECEIPT_RECORDED =
     'PAYMENT_MANUAL_RECEIPT_RECORDED';
   static readonly PAYMENT_REFUND_RECORDED = 'PAYMENT_REFUND_RECORDED';
+  static readonly PAYMENT_VOID_RESERVED = 'PAYMENT_VOID_RESERVED';
+  static readonly PAYMENT_VOID_COMPLETED = 'PAYMENT_VOID_COMPLETED';
 }

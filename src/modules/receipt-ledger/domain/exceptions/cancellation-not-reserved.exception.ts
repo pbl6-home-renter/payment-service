@@ -1,11 +1,12 @@
 import { DomainException } from 'shared/domain/exceptions/domain.exception';
 
-export class VoidCancellationMismatchException extends DomainException {
+/** The cancellation does not hold (and never held) the invoice's collection lock. */
+export class CancellationNotReservedException extends DomainException {
   constructor(cancellationId: string) {
     super(
       `Cancellation "${cancellationId}" does not hold this invoice`,
       409,
-      'VOID_CANCELLATION_MISMATCH',
+      'CANCELLATION_NOT_RESERVED',
     );
   }
 }
