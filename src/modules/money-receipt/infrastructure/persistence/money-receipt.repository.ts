@@ -69,7 +69,7 @@ export class TypeOrmMoneyReceiptRepository implements MoneyReceiptRepository {
     context?: TransactionContext,
   ): Promise<MoneyReceipt | null> {
     const raw = await withTransaction(this.repository, context).findOne({
-      where: { id },
+      where: { id, isDeleted: false },
     });
     return raw ? MoneyReceiptMapper.toDomain(raw) : null;
   }
@@ -79,7 +79,7 @@ export class TypeOrmMoneyReceiptRepository implements MoneyReceiptRepository {
     context: TransactionContext,
   ): Promise<MoneyReceipt | null> {
     const raw = await withTransaction(this.repository, context).findOne({
-      where: { id },
+      where: { id, isDeleted: false },
       lock: { mode: 'pessimistic_write' },
     });
     return raw ? MoneyReceiptMapper.toDomain(raw) : null;

@@ -24,8 +24,12 @@ export class InvoiceHistoryCursor {
   static decode(cursor: string): InvoiceHistoryPosition {
     let payload: Partial<InvoiceHistoryCursorPayload>;
     try {
+      const bytes = Buffer.from(cursor, 'base64url');
+      if (bytes.toString('base64url') !== cursor) {
+        throw new CursorInvalidException();
+      }
       payload = JSON.parse(
-        Buffer.from(cursor, 'base64url').toString('utf8'),
+        bytes.toString('utf8'),
       ) as Partial<InvoiceHistoryCursorPayload>;
     } catch {
       throw new CursorInvalidException();
@@ -35,6 +39,8 @@ export class InvoiceHistoryCursor {
       typeof payload.t !== 'string' ||
       !TIMESTAMP.test(payload.t) ||
       Number.isNaN(Date.parse(payload.t)) ||
+      new Date(payload.t).toISOString().slice(0, 23) !==
+        payload.t.slice(0, 23) ||
       typeof payload.id !== 'string' ||
       !UUID.test(payload.id)
     ) {
