@@ -181,6 +181,15 @@ export class MoneyReceipt extends AggregateRoot {
     return this.source === MoneyReceiptSource.MANUAL;
   }
 
+  /** A SePay receipt from a known account that the matcher has yet to decide on. */
+  isAwaitingMatch(): boolean {
+    return (
+      this.source === MoneyReceiptSource.SEPAY &&
+      this._status === MoneyReceiptStatus.NEEDS_REVIEW &&
+      this._reviewReason === null
+    );
+  }
+
   /** Call together with appending the allocation ledger entry. */
   markAllocated(): void {
     this.assertNeedsReview('be allocated');

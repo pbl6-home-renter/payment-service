@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
+import { SepayReceiptAllocateCommand } from 'modules/invoice-collection/application/commands/sepay-receipt-allocate/sepay-receipt-allocate.command';
 import type { MoneyReceiptInsertResult } from 'modules/money-receipt/domain/repositories/money-receipt.repository';
 import type {
   SepayWebhookIncomingTransfer,
@@ -23,6 +24,15 @@ export class SepayWebhookIngestService implements SepayWebhookIngestPort {
       SepayReceiptIngestCommand,
       MoneyReceiptInsertResult
     >(command);
+
+    // The receipt is committed first. If matching fails (Tenancy or DB down), the
+    // error becomes a 5xx so SePay retries; the replay is a duplicate whose receipt
+    // still awaits a match, and the idempotent matcher runs again (P14-06c).
+    if (result.receipt.isAwaitingMatch()) {
+      await this.commands.execute(
+        new SepayReceiptAllocateCommand(result.receipt.id),
+      );
+    }
     return result.inserted ? 'stored' : 'duplicate';
   }
 }

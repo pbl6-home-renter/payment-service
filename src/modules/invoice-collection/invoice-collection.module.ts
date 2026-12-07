@@ -3,12 +3,13 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { InvoiceContextModule } from 'modules/invoice-context/invoice-context.module';
 import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.module';
 import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
+import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
 import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
 import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
 import { ExcessRefundRecordCommandHandler } from './application/commands/excess-refund-record/excess-refund-record.command.handler';
 import { ManualAdjustmentRecordCommandHandler } from './application/commands/manual-adjustment-record/manual-adjustment-record.command.handler';
 import { ManualReceiptRecordCommandHandler } from './application/commands/manual-receipt-record/manual-receipt-record.command.handler';
-import { ReceiptAllocateCommandHandler } from './application/commands/receipt-allocate/receipt-allocate.command.handler';
+import { SepayReceiptAllocateCommandHandler } from './application/commands/sepay-receipt-allocate/sepay-receipt-allocate.command.handler';
 import { InvoiceHistoryGetQueryHandler } from './application/queries/invoice-history-get/invoice-history-get.query.handler';
 import { InvoiceSummaryGetQueryHandler } from './application/queries/invoice-summary-get/invoice-summary-get.query.handler';
 import { ReceiptReviewListQueryHandler } from './application/queries/receipt-review-list/receipt-review-list.query.handler';
@@ -20,6 +21,7 @@ import { InvoiceRefundController } from './presentation/http/controllers/invoice
 import { ManualAdjustmentController } from './presentation/http/controllers/manual-adjustment.controller';
 import { ManualReceiptController } from './presentation/http/controllers/manual-receipt.controller';
 import { ReceiptReviewController } from './presentation/http/controllers/receipt-review.controller';
+import { ReceiptAllocateCommandHandler } from './application/commands/receipt-allocate/receipt-allocate.command.handler';
 
 @Module({
   imports: [
@@ -27,6 +29,7 @@ import { ReceiptReviewController } from './presentation/http/controllers/receipt
     InvoiceContextModule,
     InvoiceRefundModule,
     MoneyReceiptModule,
+    PaymentReferenceModule,
     ReceiptLedgerModule,
     ReceivingConnectionModule,
   ],
@@ -53,6 +56,7 @@ import { ReceiptReviewController } from './presentation/http/controllers/receipt
     ReceiptReviewListQueryHandler,
     ReceiptAllocateCommandHandler,
     ExcessRefundRecordCommandHandler,
+    SepayReceiptAllocateCommandHandler,
   ],
 })
-export class InvoiceCollectionModule {}
+export class InvoiceCollectionModule { }
