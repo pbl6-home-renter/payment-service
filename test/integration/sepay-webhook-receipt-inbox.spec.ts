@@ -13,7 +13,10 @@ import { LoggingExceptionFilter } from 'shared/presentation/http/filters/error-h
 import { InvoiceSummaryGetQuery } from 'modules/invoice-collection/application/queries/invoice-summary-get/invoice-summary-get.query';
 import { InvoiceSummaryGetQueryHandler } from 'modules/invoice-collection/application/queries/invoice-summary-get/invoice-summary-get.query.handler';
 import { TypeOrmInvoiceCollectionReadModel } from 'modules/invoice-collection/infrastructure/persistence/typeorm-invoice-collection.read-model';
+import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
 import { InvoiceStatus } from 'modules/invoice-context/domain/enums/invoice-status.enum';
+import { InvoiceNotFoundException } from 'modules/invoice-context/domain/exceptions/invoice-not-found.exception';
+import { INVOICE_CONTEXT_DI_TOKEN } from 'modules/invoice-context/invoice-context.di-token';
 import { MoneyReceiptReviewReason } from 'modules/money-receipt/domain/enums/money-receipt-review-reason.enum';
 import { MoneyReceiptStatus } from 'modules/money-receipt/domain/enums/money-receipt-status.enum';
 import type {
@@ -88,6 +91,8 @@ describe('P14-06b SePay webhook receipt inbox (PostgreSQL)', () => {
         }),
         CqrsModule.forRoot(),
         SepayWebhookModule,
+        // The webhook runs the P14-06c matcher; these fixtures never match an invoice.
+        InvoiceCollectionModule,
         {
           module: IntegrationInfrastructureModule,
           global: true,
@@ -104,7 +109,12 @@ describe('P14-06b SePay webhook receipt inbox (PostgreSQL)', () => {
           exports: [ApiConfigService, UNIT_OF_WORK_DI_TOKEN],
         },
       ],
-    }).compile();
+    })
+      .overrideProvider(INVOICE_CONTEXT_DI_TOKEN.READER)
+      .useValue({
+        get: () => Promise.reject(new InvoiceNotFoundException()),
+      })
+      .compile();
     app = fixture.createNestApplication({ bodyParser: false, logger: false });
     app.setGlobalPrefix('api/v1');
     app.use(path, sepayWebhookRawBody);
