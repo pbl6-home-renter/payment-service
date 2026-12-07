@@ -35,6 +35,10 @@ export class SepayReceiptIngestCommandHandler implements ICommandHandler<
   ): Promise<MoneyReceiptInsertResult> {
     const transfer = command.transfer;
     return this.unitOfWork.run(async (context) => {
+      await this.receipts.lockSepayIdentity(
+        transfer.providerTransactionId,
+        context,
+      );
       const existing = await this.receipts.findByProviderTransactionId(
         transfer.providerTransactionId,
         context,
@@ -45,7 +49,9 @@ export class SepayReceiptIngestCommandHandler implements ICommandHandler<
 
       const receivedAt = new Date();
       const matches =
-        transfer.bankCode && transfer.accountNumber
+        transfer.verifiedProviderAccountId !== null &&
+        transfer.bankCode &&
+        transfer.accountNumber
           ? await this.connections.findMatchableByBankAccount(
               PaymentEnvironment.SANDBOX,
               transfer.bankCode,
@@ -54,7 +60,13 @@ export class SepayReceiptIngestCommandHandler implements ICommandHandler<
               context,
             )
           : [];
-      const connection = matches.length === 1 ? matches[0] : undefined;
+      const [match] = matches;
+      const connection =
+        matches.length === 1 &&
+        (transfer.verifiedProviderAccountId === undefined ||
+          transfer.verifiedProviderAccountId === match.providerAccountId)
+          ? match
+          : undefined;
       let quarantineReason: SepayReceiptQuarantineReason | undefined;
       if (matches.length > 1) {
         quarantineReason = MoneyReceiptReviewReason.AMBIGUOUS;
@@ -85,7 +97,18 @@ export class SepayReceiptIngestCommandHandler implements ICommandHandler<
         receivingConnectionId: connection?.id,
         quarantineReason,
       });
-      return this.receipts.insertOnce(receipt, context);
+      const result = await this.receipts.insertOnce(receipt, context);
+      if (
+        result.receipt.providerTransactionId !== transfer.providerTransactionId
+      ) {
+        // Webhook and API v2 use different IDs even when the source key matches.
+        await this.receipts.recordSepayIdentity(
+          result.receipt.id,
+          transfer.providerTransactionId,
+          context,
+        );
+      }
+      return result;
     });
   }
 }

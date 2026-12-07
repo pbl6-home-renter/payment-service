@@ -2,6 +2,7 @@ import { VndAmount } from 'modules/money-receipt/domain/value-objects/vnd-amount
 import { BankCode } from 'modules/receiving-connection/domain/value-objects/bank-code.vo';
 import type { SepayIncomingReceipt } from '../commands/sepay-receipt-ingest/sepay-receipt-ingest.command';
 import type { SepayWebhookIncomingTransfer } from '../ports/sepay-webhook-ingest.port';
+import { parseSepayTransactionTime } from './sepay-transaction-time';
 
 export function normalizeSepayWebhookTransfer(
   transfer: SepayWebhookIncomingTransfer,
@@ -19,7 +20,7 @@ export function normalizeSepayWebhookTransfer(
     bankReference:
       bankReference === auditText(bankReference) ? bankReference : null,
     amount: VndAmount.of(transfer.transferAmount),
-    occurredAt: parseTransactionDate(transfer.transactionDate),
+    occurredAt: parseSepayTransactionTime(transfer.transactionDate),
     paymentCode: /^[A-Z0-9_-]{1,50}$/.test(paymentCode) ? paymentCode : null,
     // Keep the provider's free text and account details in internal audit only.
     auditData: {
@@ -31,24 +32,6 @@ export function normalizeSepayWebhookTransfer(
       code: auditText(transfer.code),
     },
   };
-}
-
-function parseTransactionDate(value?: string): Date | null {
-  const timestamp = value?.trim().replace(' ', 'T');
-  if (!timestamp || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(timestamp)) {
-    return null;
-  }
-
-  // SePay documents this timestamp in Vietnam time. Check the calendar date
-  // before applying the offset because Date can roll an invalid day forward.
-  const wallTime = new Date(`${timestamp}Z`);
-  if (
-    !Number.isFinite(wallTime.getTime()) ||
-    wallTime.toISOString().slice(0, 19) !== timestamp
-  ) {
-    return null;
-  }
-  return new Date(`${timestamp}+07:00`);
 }
 
 function auditText(value?: string | null): string | null {

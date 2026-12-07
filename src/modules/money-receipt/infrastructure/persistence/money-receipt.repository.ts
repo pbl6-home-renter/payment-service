@@ -13,6 +13,7 @@ import {
   MoneyReceiptRepository,
 } from '../../domain/repositories/money-receipt.repository';
 import { MoneyReceiptMapper } from './mappers/money-receipt.mapper';
+import { MoneyReceiptSepayIdentityTypeormEntity } from './money-receipt-sepay-identity.typeorm-entity';
 import { MoneyReceiptTypeormEntity } from './money-receipt.typeorm-entity';
 
 @Injectable()
@@ -99,10 +100,39 @@ export class TypeOrmMoneyReceiptRepository implements MoneyReceiptRepository {
     providerTransactionId: string,
     context?: TransactionContext,
   ): Promise<MoneyReceipt | null> {
-    const raw = await withTransaction(this.repository, context).findOne({
+    const repository = withTransaction(this.repository, context);
+    const raw = await repository.findOne({
       where: { providerTransactionId },
     });
-    return raw ? MoneyReceiptMapper.toDomain(raw) : null;
+    if (raw) return MoneyReceiptMapper.toDomain(raw);
+
+    const alias = await repository.manager
+      .getRepository(MoneyReceiptSepayIdentityTypeormEntity)
+      .findOne({
+        where: { providerTransactionId },
+        relations: { receipt: true },
+      });
+    return alias ? MoneyReceiptMapper.toDomain(alias.receipt) : null;
+  }
+
+  async lockSepayIdentity(
+    providerTransactionId: string,
+    context: TransactionContext,
+  ): Promise<void> {
+    await withTransaction(this.repository, context).query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('sepay-transaction:' || $1::text, 0))",
+      [providerTransactionId],
+    );
+  }
+
+  async recordSepayIdentity(
+    receiptId: Uuid,
+    providerTransactionId: string,
+    context: TransactionContext,
+  ): Promise<void> {
+    await withTransaction(this.repository, context)
+      .manager.getRepository(MoneyReceiptSepayIdentityTypeormEntity)
+      .insert({ receiptId, providerTransactionId });
   }
 
   async findByLandlordIdempotencyKey(
