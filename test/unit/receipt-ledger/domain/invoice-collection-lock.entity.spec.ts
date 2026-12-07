@@ -3,7 +3,9 @@ import { InvoiceCollectionState } from 'modules/receipt-ledger/domain/enums/invo
 import { InvoiceHasReceiptsException } from 'modules/receipt-ledger/domain/exceptions/invoice-has-receipts.exception';
 import { InvoiceNotIssuedException } from 'modules/receipt-ledger/domain/exceptions/invoice-not-issued.exception';
 import { InvoicePaymentClosingException } from 'modules/receipt-ledger/domain/exceptions/invoice-payment-closing.exception';
-import { VoidCancellationMismatchException } from 'modules/receipt-ledger/domain/exceptions/void-cancellation-mismatch.exception';
+import { CancellationNotReservedException } from 'modules/receipt-ledger/domain/exceptions/cancellation-not-reserved.exception';
+import { VoidOutcomeConflictException } from 'modules/receipt-ledger/domain/exceptions/void-outcome-conflict.exception';
+import { VoidReservationReusedException } from 'modules/receipt-ledger/domain/exceptions/void-reservation-reused.exception';
 import { generateUuid } from 'shared/domain/value-objects/uuid.vo';
 
 function openLock() {
@@ -46,13 +48,17 @@ describe('InvoiceCollectionLock', () => {
     const cancellationId = generateUuid();
     lock.reserveVoid(cancellationId, 0);
 
-    lock.completeVoid(cancellationId, true);
-    lock.completeVoid(cancellationId, true);
+    expect(lock.completeVoid(cancellationId, true)).toBe(true);
+    expect(lock.completeVoid(cancellationId, true)).toBe(false);
 
     expect(lock.state).toBe(InvoiceCollectionState.VOIDED);
     expect(() => lock.assertCanAllocate()).toThrow(InvoiceNotIssuedException);
     expect(() => lock.completeVoid(cancellationId, false)).toThrow(
-      VoidCancellationMismatchException,
+      VoidOutcomeConflictException,
+    );
+    lock.reserveVoid(cancellationId, 0);
+    expect(() => lock.reserveVoid(generateUuid(), 0)).toThrow(
+      InvoiceNotIssuedException,
     );
   });
 
@@ -61,11 +67,29 @@ describe('InvoiceCollectionLock', () => {
     const cancellationId = generateUuid();
     lock.reserveVoid(cancellationId, 0);
 
-    lock.completeVoid(cancellationId, false);
-    lock.completeVoid(cancellationId, false);
+    expect(lock.completeVoid(cancellationId, false)).toBe(true);
+    expect(lock.completeVoid(cancellationId, false)).toBe(false);
 
     expect(lock.state).toBe(InvoiceCollectionState.OPEN);
     expect(lock.canAllocate()).toBe(true);
+    expect(() => lock.completeVoid(cancellationId, true)).toThrow(
+      VoidOutcomeConflictException,
+    );
+  });
+
+  it('refuses to reserve again with a released cancellation, but accepts a new one', () => {
+    const lock = openLock();
+    const cancellationId = generateUuid();
+    lock.reserveVoid(cancellationId, 0);
+    lock.completeVoid(cancellationId, false);
+
+    expect(() => lock.reserveVoid(cancellationId, 0)).toThrow(
+      VoidReservationReusedException,
+    );
+    const next = generateUuid();
+    lock.reserveVoid(next, 0);
+    expect(lock.cancellationId).toBe(next);
+    expect(lock.state).toBe(InvoiceCollectionState.VOID_PENDING);
   });
 
   it('rejects completion from another cancellation', () => {
@@ -73,7 +97,10 @@ describe('InvoiceCollectionLock', () => {
     lock.reserveVoid(generateUuid(), 0);
 
     expect(() => lock.completeVoid(generateUuid(), true)).toThrow(
-      VoidCancellationMismatchException,
+      CancellationNotReservedException,
+    );
+    expect(() => openLock().completeVoid(generateUuid(), false)).toThrow(
+      CancellationNotReservedException,
     );
   });
 });

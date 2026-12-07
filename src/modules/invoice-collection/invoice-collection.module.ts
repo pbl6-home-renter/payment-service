@@ -6,6 +6,11 @@ import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
 import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
 import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
 import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
+import { InvoiceVoidCompleteCommandHandler } from './application/commands/invoice-void-complete/invoice-void-complete.command.handler';
+import { InvoiceVoidReserveCommandHandler } from './application/commands/invoice-void-reserve/invoice-void-reserve.command.handler';
+import { InvoiceVoidRecoveryHandler } from './application/invoice-void-recovery/invoice-void-recovery.handler';
+import { InvoiceVoidRecoveryScheduler } from './infrastructure/scheduler/invoice-void-recovery.scheduler';
+import { InvoiceVoidInternalController } from './presentation/http/controllers/invoice-void-internal.controller';
 import { ExcessRefundRecordCommandHandler } from './application/commands/excess-refund-record/excess-refund-record.command.handler';
 import { ManualAdjustmentRecordCommandHandler } from './application/commands/manual-adjustment-record/manual-adjustment-record.command.handler';
 import { ManualReceiptRecordCommandHandler } from './application/commands/manual-receipt-record/manual-receipt-record.command.handler';
@@ -39,6 +44,7 @@ import { ReceiptAllocateCommandHandler } from './application/commands/receipt-al
     ManualAdjustmentController,
     ReceiptReviewController,
     InvoiceRefundController,
+    InvoiceVoidInternalController,
   ],
   providers: [
     {
@@ -57,6 +63,10 @@ import { ReceiptAllocateCommandHandler } from './application/commands/receipt-al
     ReceiptAllocateCommandHandler,
     ExcessRefundRecordCommandHandler,
     SepayReceiptAllocateCommandHandler,
+    InvoiceVoidReserveCommandHandler,
+    InvoiceVoidCompleteCommandHandler,
+    InvoiceVoidRecoveryHandler,
+    InvoiceVoidRecoveryScheduler,
   ],
 })
-export class InvoiceCollectionModule { }
+export class InvoiceCollectionModule {}
