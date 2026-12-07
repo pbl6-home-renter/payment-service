@@ -1,12 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
 import {
   Equals,
-  IsDate,
   IsIn,
-  isISO8601,
   IsNotEmpty,
   IsString,
+  Matches,
   MaxLength,
   NotContains,
   ValidateIf,
@@ -21,10 +19,8 @@ import {
 import { IdempotencyRecord } from 'modules/money-receipt/domain/value-objects/idempotency-record.vo';
 import { VndAmount } from 'modules/money-receipt/domain/value-objects/vnd-amount.vo';
 import { ManualReceiptRecordCommand } from '../../../application/commands/manual-receipt-record/manual-receipt-record.command';
-
-const DATE_TIME_PATTERN =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-const NOTE_MAX_LENGTH = 500;
+import { PaymentTextLimitConstant } from '../constants/payment-text-limit.constant';
+import { IsOffsetDateTime } from '../validators/is-offset-date-time.decorator';
 
 export class ManualReceiptRecordRequestDto {
   static readonly unexpectedFieldCode = 'VALIDATION_FAILED';
@@ -35,6 +31,7 @@ export class ManualReceiptRecordRequestDto {
     example: '1000000',
   })
   @IsString()
+  @Matches(VndAmount.PATTERN)
   amount: string;
 
   @ApiProperty({ enum: MANUAL_MONEY_RECEIPT_METHODS })
@@ -42,25 +39,17 @@ export class ManualReceiptRecordRequestDto {
   method: ManualMoneyReceiptMethod;
 
   @ApiProperty({ type: String, format: 'date-time' })
-  @Transform(({ value }: { value: unknown }) => {
-    if (typeof value !== 'string') return undefined;
+  @IsOffsetDateTime()
+  occurredAt: string;
 
-    const dateTime = value.toUpperCase();
-    if (
-      !DATE_TIME_PATTERN.test(dateTime) ||
-      !isISO8601(dateTime, { strict: true, strictSeparator: true })
-    ) {
-      return undefined;
-    }
-    return new Date(dateTime);
+  @ApiProperty({
+    type: String,
+    minLength: 1,
+    maxLength: PaymentTextLimitConstant.NOTE_MAX_LENGTH,
   })
-  @IsDate()
-  occurredAt: Date;
-
-  @ApiProperty({ type: String, minLength: 1, maxLength: NOTE_MAX_LENGTH })
   @IsString()
   @IsNotEmpty()
-  @MaxLength(NOTE_MAX_LENGTH)
+  @MaxLength(PaymentTextLimitConstant.NOTE_MAX_LENGTH)
   @NotContains('\0')
   note: string;
 
@@ -88,7 +77,7 @@ export class ManualReceiptRecordRequestDto {
       actor,
       VndAmount.parse(request.amount),
       request.method,
-      request.occurredAt,
+      new Date(request.occurredAt),
       request.note,
       request.acknowledgedOutsideSepay ?? false,
       IdempotencyRecord.parseKey(idempotencyKey),

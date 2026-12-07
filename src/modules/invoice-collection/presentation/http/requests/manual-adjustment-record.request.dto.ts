@@ -11,27 +11,29 @@ import { Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { IdempotencyRecord } from 'modules/money-receipt/domain/value-objects/idempotency-record.vo';
 import { SignedVndAmount } from 'modules/receipt-ledger/domain/value-objects/signed-vnd-amount.vo';
 import { ManualAdjustmentRecordCommand } from '../../../application/commands/manual-adjustment-record/manual-adjustment-record.command';
-
-const DELTA_PATTERN = /^-?[1-9][0-9]*$/;
-const REASON_MAX_LENGTH = 500;
+import { PaymentTextLimitConstant } from '../constants/payment-text-limit.constant';
 
 export class ManualAdjustmentRecordRequestDto {
   static readonly unexpectedFieldCode = 'VALIDATION_FAILED';
 
   @ApiProperty({
     type: String,
-    pattern: DELTA_PATTERN.source,
+    pattern: SignedVndAmount.PATTERN.source,
     example: '-200000',
     description: 'Signed non-zero VND correction',
   })
   @IsString()
-  @Matches(DELTA_PATTERN)
+  @Matches(SignedVndAmount.PATTERN)
   delta: string;
 
-  @ApiProperty({ type: String, minLength: 1, maxLength: REASON_MAX_LENGTH })
+  @ApiProperty({
+    type: String,
+    minLength: 1,
+    maxLength: PaymentTextLimitConstant.NOTE_MAX_LENGTH,
+  })
   @IsString()
   @IsNotEmpty()
-  @MaxLength(REASON_MAX_LENGTH)
+  @MaxLength(PaymentTextLimitConstant.NOTE_MAX_LENGTH)
   @NotContains('\0')
   reason: string;
 
@@ -44,7 +46,7 @@ export class ManualAdjustmentRecordRequestDto {
     return new ManualAdjustmentRecordCommand(
       receiptId.toLowerCase() as Uuid,
       actor,
-      SignedVndAmount.of(Number(request.delta)),
+      SignedVndAmount.parse(request.delta),
       request.reason,
       IdempotencyRecord.parseKey(idempotencyKey),
     );
