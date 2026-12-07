@@ -153,6 +153,7 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
                   serviceToken,
                 },
                 peerServices: { tenancyUrl: peerUrl, timeoutMs: 1000 },
+                sepay: { apiBaseUrl: 'https://userapi-sandbox.sepay.vn' },
               },
             },
             { provide: UNIT_OF_WORK_DI_TOKEN, useClass: TypeOrmUnitOfWork },

@@ -40,8 +40,8 @@ export class PaymentHistoryItemResponseDto {
   })
   note?: string | null;
 
-  @ApiProperty({ format: 'date-time' })
-  occurredAt: string;
+  @ApiProperty({ type: Date })
+  occurredAt: Date;
 
   /** A just-recorded (or replayed) adjustment, shaped like its history row. */
   static fromAdjustment(entry: LedgerEntry): PaymentHistoryItemResponseDto {
@@ -51,7 +51,7 @@ export class PaymentHistoryItemResponseDto {
       amount: String(entry.amount.value),
       receiptId: entry.receiptId,
       reason: entry.reason ?? undefined,
-      occurredAt: entry.occurredAt.toISOString(),
+      occurredAt: entry.occurredAt,
     };
   }
 
@@ -62,7 +62,7 @@ export class PaymentHistoryItemResponseDto {
       kind: InvoiceHistoryKind.REFUND,
       amount: String(refund.amount.value),
       reason: refund.reason,
-      occurredAt: refund.occurredAt.toISOString(),
+      occurredAt: refund.occurredAt,
     };
   }
 
@@ -74,7 +74,7 @@ export class PaymentHistoryItemResponseDto {
       id: record.id,
       kind: record.kind,
       amount: record.amount,
-      occurredAt: new Date(record.occurredAt).toISOString(),
+      occurredAt: new Date(record.occurredAt),
     };
     switch (record.kind) {
       case InvoiceHistoryKind.RECEIPT:

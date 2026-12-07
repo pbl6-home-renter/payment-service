@@ -52,8 +52,13 @@ export class TypeOrmReceivingConnectionRepository implements ReceivingConnection
     }
   }
 
-  async findById(id: Uuid): Promise<ReceivingConnection | null> {
-    const raw = await this.repository.findOne({ where: { id } });
+  async findById(
+    id: Uuid,
+    context?: TransactionContext,
+  ): Promise<ReceivingConnection | null> {
+    const raw = await withTransaction(this.repository, context).findOne({
+      where: { id, isDeleted: false },
+    });
     return raw ? ReceivingConnectionMapper.toDomain(raw) : null;
   }
 

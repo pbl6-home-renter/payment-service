@@ -16,7 +16,10 @@ export interface ReceivingConnectionRepository {
     context?: TransactionContext,
   ): Promise<void>;
 
-  findById(id: Uuid): Promise<ReceivingConnection | null>;
+  findById(
+    id: Uuid,
+    context?: TransactionContext,
+  ): Promise<ReceivingConnection | null>;
 
   findActiveByLandlord(landlordId: Uuid): Promise<ReceivingConnection | null>;
 
