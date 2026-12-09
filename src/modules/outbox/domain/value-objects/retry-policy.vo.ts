@@ -31,6 +31,20 @@ export class RetryPolicy {
     );
   }
 
+  /** Durable payment notifications remain retryable for the entire broker outage. */
+  static forever(baseDelayMs: number, maxDelayMs: number): RetryPolicy {
+    const validated = RetryPolicy.create({
+      maxAttempts: 1,
+      baseDelayMs,
+      maxDelayMs,
+    });
+    return new RetryPolicy(
+      Number.POSITIVE_INFINITY,
+      validated.baseDelayMs,
+      validated.maxDelayMs,
+    );
+  }
+
   /** Counts every attempt, including the first: maxAttempts=1 means no retry. */
   isExhausted(attempts: number): boolean {
     return attempts >= this.maxAttempts;

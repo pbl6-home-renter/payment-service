@@ -1,3 +1,5 @@
+import { OutboxModule } from 'modules/outbox/outbox.module';
+import { OutboxTestModule } from '../support/outbox-test.module';
 import { createHmac } from 'node:crypto';
 import { type INestApplication, Logger, Module } from '@nestjs/common';
 import { CommandBus, CqrsModule } from '@nestjs/cqrs';
@@ -114,6 +116,8 @@ describe('P14-06b SePay webhook receipt inbox (PostgreSQL)', () => {
       .useValue({
         get: () => Promise.reject(new InvoiceNotFoundException()),
       })
+      .overrideModule(OutboxModule)
+      .useModule(OutboxTestModule)
       .compile();
     app = fixture.createNestApplication({ bodyParser: false, logger: false });
     app.setGlobalPrefix('api/v1');

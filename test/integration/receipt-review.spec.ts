@@ -1,3 +1,5 @@
+import { OutboxModule } from 'modules/outbox/outbox.module';
+import { OutboxTestModule } from '../support/outbox-test.module';
 import { createServer, type Server } from 'node:http';
 import { type INestApplication, Module } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -194,7 +196,10 @@ describe('P14-07d review and allocation API (PostgreSQL)', () => {
           ],
         },
       ],
-    }).compile();
+    })
+      .overrideModule(OutboxModule)
+      .useModule(OutboxTestModule)
+      .compile();
     app = fixture.createNestApplication({ logger: false });
     app.setGlobalPrefix('api/v1');
     app.useGlobalFilters(new LoggingExceptionFilter());

@@ -20,6 +20,8 @@ import type { InvoiceCollectionLockRepository } from 'modules/receipt-ledger/dom
 import type { LedgerEntryRepository } from 'modules/receipt-ledger/domain/repositories/ledger-entry.repository';
 import { VndAmount as LedgerVndAmount } from 'modules/receipt-ledger/domain/value-objects/vnd-amount.vo';
 import { RECEIPT_LEDGER_DI_TOKEN } from 'modules/receipt-ledger/receipt-ledger.di-token';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { PaymentNotificationOutboxPort } from '../../ports/payment-notification-outbox.port';
 import { IdempotencyKeyReusedException } from '../../../domain/exceptions/idempotency-key-reused.exception';
 import { ManualReceiptActorForbiddenException } from '../../../domain/exceptions/manual-receipt-actor-forbidden.exception';
 import { ManualReceiptRecordCommand } from './manual-receipt-record.command';
@@ -40,6 +42,8 @@ export class ManualReceiptRecordCommandHandler implements ICommandHandler<
     private readonly invoiceLocks: InvoiceCollectionLockRepository,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: PaymentNotificationOutboxPort,
   ) {}
 
   async execute(command: ManualReceiptRecordCommand): Promise<MoneyReceipt> {
@@ -120,6 +124,7 @@ export class ManualReceiptRecordCommandHandler implements ICommandHandler<
       );
       receipt.markAllocated();
       await this.receipts.save(receipt, context);
+      await this.notifications.appendReceived(receipt, invoice, context);
       return receipt;
     });
   }

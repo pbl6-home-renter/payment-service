@@ -3,6 +3,8 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { InvoiceContextModule } from 'modules/invoice-context/invoice-context.module';
 import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.module';
 import { MoneyReceiptModule } from 'modules/money-receipt/money-receipt.module';
+import { OutboxModule } from 'modules/outbox/outbox.module';
+import { PaymentNotificationOutboxAdapter } from './infrastructure/messaging/payment-notification-outbox.adapter';
 import { PaymentReferenceModule } from 'modules/payment-reference/payment-reference.module';
 import { ReceiptLedgerModule } from 'modules/receipt-ledger/receipt-ledger.module';
 import { ReceivingConnectionModule } from 'modules/receiving-connection/receiving-connection.module';
@@ -30,6 +32,7 @@ import { ReceiptAllocateCommandHandler } from './application/commands/receipt-al
 
 @Module({
   imports: [
+    OutboxModule,
     CqrsModule,
     InvoiceContextModule,
     InvoiceRefundModule,
@@ -47,6 +50,10 @@ import { ReceiptAllocateCommandHandler } from './application/commands/receipt-al
     InvoiceVoidInternalController,
   ],
   providers: [
+    {
+      provide: INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX,
+      useClass: PaymentNotificationOutboxAdapter,
+    },
     {
       provide: INVOICE_COLLECTION_DI_TOKEN.READ_MODEL,
       useClass: TypeOrmInvoiceCollectionReadModel,

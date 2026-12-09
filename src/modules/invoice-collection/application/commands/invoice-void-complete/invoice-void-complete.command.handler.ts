@@ -21,6 +21,9 @@ import type { InvoiceCollectionLockRepository } from 'modules/receipt-ledger/dom
 import type { LedgerEntryRepository } from 'modules/receipt-ledger/domain/repositories/ledger-entry.repository';
 import { VndAmount as LedgerVndAmount } from 'modules/receipt-ledger/domain/value-objects/vnd-amount.vo';
 import { RECEIPT_LEDGER_DI_TOKEN } from 'modules/receipt-ledger/receipt-ledger.di-token';
+import type { InvoiceContext } from 'modules/invoice-context/application/models/invoice-context.model';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { PaymentNotificationOutboxPort } from '../../ports/payment-notification-outbox.port';
 import { VoidCompletionStatus } from '../../../domain/enums/void-completion-status.enum';
 import type { VoidCompletionResult } from '../../models/void-completion-result.model';
 import { InvoiceVoidCompleteCommand } from './invoice-void-complete.command';
@@ -46,6 +49,8 @@ export class InvoiceVoidCompleteCommandHandler implements ICommandHandler<
     private readonly invoices: InvoiceContextReader,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: PaymentNotificationOutboxPort,
   ) {}
 
   async execute({
@@ -58,9 +63,10 @@ export class InvoiceVoidCompleteCommandHandler implements ICommandHandler<
       throw new CancellationNotReservedException(cancellationId);
     }
     current.assertHeldBy(cancellationId);
+    let invoice: InvoiceContext | undefined;
     if (!succeeded && current.state === InvoiceCollectionState.VOID_PENDING) {
       // Outside the transaction: no row lock is held across the network call.
-      await this.assertStillIssued(current, cancellationId);
+      invoice = await this.assertStillIssued(current, cancellationId);
     }
 
     return this.unitOfWork.run(async (context) => {
@@ -71,7 +77,7 @@ export class InvoiceVoidCompleteCommandHandler implements ICommandHandler<
       );
       if (lock.completeVoid(cancellationId, succeeded)) {
         await this.invoiceLocks.save(lock, context);
-        await this.settleHeldReceipts(lock, succeeded, context);
+        await this.settleHeldReceipts(lock, succeeded, context, invoice);
       }
       return {
         status: succeeded
@@ -85,7 +91,7 @@ export class InvoiceVoidCompleteCommandHandler implements ICommandHandler<
   private async assertStillIssued(
     lock: InvoiceCollectionLock,
     cancellationId: Uuid,
-  ): Promise<void> {
+  ): Promise<InvoiceContext> {
     const invoice = await this.invoices.get(
       lock.invoiceId,
       lock.landlordId,
@@ -94,12 +100,14 @@ export class InvoiceVoidCompleteCommandHandler implements ICommandHandler<
     if (invoice.invoiceStatus !== InvoiceStatus.ISSUED) {
       throw new VoidOutcomeConflictException(cancellationId);
     }
+    return invoice;
   }
 
   private async settleHeldReceipts(
     lock: InvoiceCollectionLock,
     succeeded: boolean,
     context: TransactionContext,
+    invoice?: InvoiceContext,
   ): Promise<void> {
     const held = await this.receipts.findHeldForInvoiceForUpdate(
       lock.invoiceId,
@@ -123,6 +131,8 @@ export class InvoiceVoidCompleteCommandHandler implements ICommandHandler<
           context,
         );
         receipt.markAllocated();
+        // A release that changes state always obtained the issued invoice above.
+        await this.notifications.appendReceived(receipt, invoice!, context);
       }
       await this.receipts.save(receipt, context);
     }

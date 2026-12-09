@@ -126,6 +126,7 @@ describe('SepayReceiptAllocateCommandHandler', () => {
       ledger,
       invoiceLocks,
       unitOfWork,
+      { appendReceived: jest.fn(async () => undefined) },
     );
   });
 

@@ -26,6 +26,8 @@ import { VndAmount } from 'modules/receipt-ledger/domain/value-objects/vnd-amoun
 import { RECEIPT_LEDGER_DI_TOKEN } from 'modules/receipt-ledger/receipt-ledger.di-token';
 import type { ReceivingConnectionRepository } from 'modules/receiving-connection/domain/repositories/receiving-connection.repository';
 import { RECEIVING_CONNECTION_DI_TOKEN } from 'modules/receiving-connection/receiving-connection.di-token';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { PaymentNotificationOutboxPort } from '../../ports/payment-notification-outbox.port';
 import { ReceiptAllocationActorForbiddenException } from '../../../domain/exceptions/receipt-allocation-actor-forbidden.exception';
 import { ReceiptNotFoundException } from '../../../domain/exceptions/receipt-not-found.exception';
 import { ReceiptAllocateCommand } from './receipt-allocate.command';
@@ -48,6 +50,8 @@ export class ReceiptAllocateCommandHandler implements ICommandHandler<
     private readonly invoiceLocks: InvoiceCollectionLockRepository,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: PaymentNotificationOutboxPort,
   ) {}
 
   async execute(command: ReceiptAllocateCommand): Promise<MoneyReceipt> {
@@ -108,6 +112,7 @@ export class ReceiptAllocateCommandHandler implements ICommandHandler<
       );
       receipt.markAllocated();
       await this.receipts.save(receipt, context);
+      await this.notifications.appendReceived(receipt, invoice, context);
       return receipt;
     });
   }

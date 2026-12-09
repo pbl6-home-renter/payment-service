@@ -17,6 +17,7 @@ export class OutboxRelayHandler {
   private lastReclaimAt = 0;
   private lastPurgeAt = 0;
   private readonly retryPolicy: RetryPolicy;
+  private readonly paymentNotificationRetryPolicy: RetryPolicy;
 
   constructor(
     @Inject(OUTBOX_DI_TOKEN.REPOSITORY)
@@ -31,6 +32,10 @@ export class OutboxRelayHandler {
       baseDelayMs: this.config.retryBaseDelayMs,
       maxDelayMs: this.config.retryMaxDelayMs,
     });
+    this.paymentNotificationRetryPolicy = RetryPolicy.forever(
+      this.config.retryBaseDelayMs,
+      this.config.retryMaxDelayMs,
+    );
   }
 
   async execute(): Promise<void> {
@@ -79,7 +84,14 @@ export class OutboxRelayHandler {
 
       this.logger.error(`Outbox message ${message.id} failed: ${reason}`);
 
-      message.markFailedAttempt(reason, this.retryPolicy, new Date());
+      // P14-08b: a broker outage must never exhaust payment notifications.
+      // Keep the stored event ID so Community can deduplicate ambiguous confirms.
+      const policy =
+        message.eventType === 'notification.requested' &&
+        message.payload.sourceService === 'payment-service'
+          ? this.paymentNotificationRetryPolicy
+          : this.retryPolicy;
+      message.markFailedAttempt(reason, policy, new Date());
       if (message.status === OutboxStatus.FAILED) {
         // FAILED blocks every later event of this aggregate until it is requeued.
         this.logger.error(
