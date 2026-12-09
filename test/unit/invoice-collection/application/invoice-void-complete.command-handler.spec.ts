@@ -100,6 +100,7 @@ describe('InvoiceVoidCompleteCommandHandler', () => {
       receipts,
       invoices,
       unitOfWork,
+      { appendReceived: jest.fn(async () => undefined) },
     );
   });
 

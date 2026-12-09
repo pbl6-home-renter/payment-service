@@ -1,3 +1,8 @@
+import { OutboxTypeormEntity } from 'modules/outbox/infrastructure/persistence/outbox.typeorm-entity';
+import { InvoiceVoidCompleteCommandHandler } from 'modules/invoice-collection/application/commands/invoice-void-complete/invoice-void-complete.command.handler';
+import { InvoiceVoidCompleteCommand } from 'modules/invoice-collection/application/commands/invoice-void-complete/invoice-void-complete.command';
+import { OutboxModule } from 'modules/outbox/outbox.module';
+import { OutboxTestModule } from '../support/outbox-test.module';
 import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { CqrsModule, QueryBus } from '@nestjs/cqrs';
@@ -121,6 +126,8 @@ describe('P14-06c automatic SePay allocation (PostgreSQL)', () => {
     })
       .overrideProvider(INVOICE_CONTEXT_DI_TOKEN.READER)
       .useValue(reader)
+      .overrideModule(OutboxModule)
+      .useModule(OutboxTestModule)
       .compile();
     app = fixture.createNestApplication({ bodyParser: false, logger: false });
     app.setGlobalPrefix('api/v1');
@@ -141,6 +148,7 @@ describe('P14-06c automatic SePay allocation (PostgreSQL)', () => {
     tenancyDown = false;
     invoices.clear();
     for (const table of [
+      'outbox_messages',
       'receipt_ledger_entries',
       'invoice_refunds',
       'invoice_collection_locks',
@@ -150,6 +158,17 @@ describe('P14-06c automatic SePay allocation (PostgreSQL)', () => {
       'receiving_connections',
     ]) {
       await database.query(`DELETE FROM ${table}`);
+    }
+  });
+
+  afterEach(async () => {
+    const events = await database.getRepository(OutboxTypeormEntity).find();
+    expect(events).toHaveLength(await ledgerCount());
+    for (const event of events) {
+      expect(event.payload).toMatchObject({
+        sourceService: 'payment-service',
+        notification: { data: { messageKey: 'payment.received' } },
+      });
     }
   });
 
@@ -286,6 +305,8 @@ describe('P14-06c automatic SePay allocation (PostgreSQL)', () => {
   it('writes one allocation for replays and concurrent deliveries', async () => {
     const landlord = await landlordWithAccount('0000060602');
     const { invoiceId, code } = await issuedInvoice(landlord, 500_000);
+    const tenantId = generateUuid();
+    invoices.get(invoiceId)!.tenantIds = [tenantId, tenantId];
     const payload = transfer(landlord.connection, 500_000, code);
 
     const statuses = await Promise.all([
@@ -296,6 +317,8 @@ describe('P14-06c automatic SePay allocation (PostgreSQL)', () => {
     expect(statuses).toEqual([200, 200, 200]);
     expect(await post(payload)).toBe(200);
     expect(await ledgerCount()).toBe(1);
+    const [event] = await database.getRepository(OutboxTypeormEntity).find();
+    expect(event.payload.recipientUserIds).toEqual([landlord.id, tenantId]);
     expect((await summary(invoiceId, landlord.id)).collectedAmount).toBe(
       500_000,
     );
@@ -414,4 +437,34 @@ describe('P14-06c automatic SePay allocation (PostgreSQL)', () => {
       1_000_000,
     );
   });
+  it.each([true, false])(
+    'notifies held receipts only when cancellation releases them (succeeded=%s)',
+    async (succeeded) => {
+      const landlord = await landlordWithAccount('0000060611');
+      const { invoiceId, code } = await issuedInvoice(landlord, 1000000);
+      const cancellationId = generateUuid();
+      await unitOfWork.run(async (context) => {
+        const lock = await locks.getOrCreateForUpdate(
+          invoiceId,
+          landlord.id,
+          context,
+        );
+        lock.reserveVoid(cancellationId, 0);
+        await locks.save(lock, context);
+      });
+      expect(await post(transfer(landlord.connection, 500000, code))).toBe(200);
+      expect(await database.getRepository(OutboxTypeormEntity).count()).toBe(0);
+      const complete = app.get(InvoiceVoidCompleteCommandHandler);
+      const command = new InvoiceVoidCompleteCommand(
+        invoiceId,
+        cancellationId,
+        succeeded,
+      );
+      await complete.execute(command);
+      await complete.execute(command);
+      expect(await database.getRepository(OutboxTypeormEntity).count()).toBe(
+        succeeded ? 0 : 1,
+      );
+    },
+  );
 });

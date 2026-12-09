@@ -1,3 +1,5 @@
+import { OutboxModule } from 'modules/outbox/outbox.module';
+import { OutboxTestModule } from '../support/outbox-test.module';
 import { createHmac } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { type INestApplication, Module } from '@nestjs/common';
@@ -213,6 +215,8 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
           return invoice;
         },
       })
+      .overrideModule(OutboxModule)
+      .useModule(OutboxTestModule)
       .compile();
     app = fixture.createNestApplication({ bodyParser: false, logger: false });
     app.setGlobalPrefix('api/v1');

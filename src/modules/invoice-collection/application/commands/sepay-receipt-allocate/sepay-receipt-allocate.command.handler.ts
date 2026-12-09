@@ -25,9 +25,11 @@ import { VndAmount as LedgerVndAmount } from 'modules/receipt-ledger/domain/valu
 import { RECEIPT_LEDGER_DI_TOKEN } from 'modules/receipt-ledger/receipt-ledger.di-token';
 import type { ReceivingConnectionRepository } from 'modules/receiving-connection/domain/repositories/receiving-connection.repository';
 import { RECEIVING_CONNECTION_DI_TOKEN } from 'modules/receiving-connection/receiving-connection.di-token';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { PaymentNotificationOutboxPort } from '../../ports/payment-notification-outbox.port';
+import type { InvoiceContext } from 'modules/invoice-context/application/models/invoice-context.model';
 import { ReceiptAllocationOutcome } from '../../../domain/enums/receipt-allocation-outcome.enum';
 import { ReceiptNotFoundException } from '../../../domain/exceptions/receipt-not-found.exception';
-import type { ReceiptInvoiceFacts } from '../../../domain/models/receipt-invoice-facts.model';
 import { SepayReceiptMatcher } from '../../../domain/services/sepay-receipt.matcher';
 import type { SepayReceiptAllocateResult } from '../../models/sepay-receipt-allocate-result.model';
 import { SepayReceiptAllocateCommand } from './sepay-receipt-allocate.command';
@@ -59,6 +61,8 @@ export class SepayReceiptAllocateCommandHandler implements ICommandHandler<
     private readonly invoiceLocks: InvoiceCollectionLockRepository,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: PaymentNotificationOutboxPort,
   ) {}
 
   async execute({
@@ -110,15 +114,18 @@ export class SepayReceiptAllocateCommandHandler implements ICommandHandler<
       invoice,
       reference.landlordId,
     );
-    if (invoiceReason) {
-      return this.sendToReview(receipt.id, invoiceReason);
+    if (invoiceReason || !invoice) {
+      return this.sendToReview(
+        receipt.id,
+        invoiceReason ?? MoneyReceiptReviewReason.AMBIGUOUS,
+      );
     }
-    return this.allocate(receipt.id, reference);
+    return this.allocate(receipt.id, reference, invoice);
   }
 
   private async readInvoice(
     reference: PaymentReference,
-  ): Promise<ReceiptInvoiceFacts | null> {
+  ): Promise<InvoiceContext | null> {
     try {
       return await this.invoices.get(
         reference.invoiceId,
@@ -150,10 +157,11 @@ export class SepayReceiptAllocateCommandHandler implements ICommandHandler<
     });
   }
 
-  /** One transaction; P14-08b adds its outbox event here. */
+  /** The allocation and notification become visible together after commit. */
   private allocate(
     receiptId: Uuid,
     reference: PaymentReference,
+    invoice: InvoiceContext,
   ): Promise<SepayReceiptAllocateResult> {
     const { invoiceId, landlordId } = reference;
     return this.unitOfWork.run(async (context) => {
@@ -190,6 +198,7 @@ export class SepayReceiptAllocateCommandHandler implements ICommandHandler<
           context,
         );
         receipt.markAllocated();
+        await this.notifications.appendReceived(receipt, invoice, context);
       }
       await this.receipts.save(receipt, context);
       return resultOf(receipt);
