@@ -180,6 +180,7 @@ describe('ManualAdjustmentRecordCommandHandler', () => {
       locks,
       refunds,
       unitOfWork,
+      { appendAdjusted: jest.fn(async () => undefined) },
     );
   });
 
