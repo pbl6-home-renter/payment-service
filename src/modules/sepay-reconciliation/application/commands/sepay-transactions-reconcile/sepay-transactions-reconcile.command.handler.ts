@@ -1,12 +1,18 @@
-import { Inject } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { CommandBus, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { ValidationException } from 'shared/domain/exceptions/validation.exception';
 import type { Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { SepayReceiptAllocateCommand } from 'modules/invoice-collection/application/commands/sepay-receipt-allocate/sepay-receipt-allocate.command';
+import type { SepayReceiptAllocateResult } from 'modules/invoice-collection/application/models/sepay-receipt-allocate-result.model';
+import {
+  fingerprint,
+  formatOpsEvent,
+} from 'modules/payment-ops/application/services/ops-event.formatter';
 import type { MoneyReceiptInsertResult } from 'modules/money-receipt/domain/repositories/money-receipt.repository';
 import { SepaySourceKey } from 'modules/money-receipt/domain/value-objects/sepay-source-key.vo';
 import { BankCode } from 'modules/receiving-connection/domain/value-objects/bank-code.vo';
 import { SepayReceiptIngestCommand } from 'modules/sepay-webhook/application/commands/sepay-receipt-ingest/sepay-receipt-ingest.command';
+import { SepayFailureKind } from '../../../domain/enums/sepay-failure-kind.enum';
 import { SepayTransactionsUnavailableException } from '../../../domain/exceptions/sepay-transactions-unavailable.exception';
 import { SEPAY_RECONCILIATION_DI_TOKEN } from '../../../sepay-reconciliation.di-token';
 import {
@@ -29,6 +35,7 @@ import {
   SepayTransactionsReconcileCommand,
   type SepayBackfill,
 } from './sepay-transactions-reconcile.command';
+import type { SepayReconciliationFailure } from './sepay-reconciliation-failure';
 import type { SepayTransactionsReconcileResult } from './sepay-transactions-reconcile.result';
 
 @CommandHandler(SepayTransactionsReconcileCommand)
@@ -36,6 +43,10 @@ export class SepayTransactionsReconcileCommandHandler implements ICommandHandler
   SepayTransactionsReconcileCommand,
   SepayTransactionsReconcileResult
 > {
+  private readonly logger = new Logger(
+    SepayTransactionsReconcileCommandHandler.name,
+  );
+
   constructor(
     @Inject(SEPAY_RECONCILIATION_DI_TOKEN.ACCOUNTS)
     private readonly accounts: SepayReconciliationAccountQueryPort,
@@ -51,22 +62,27 @@ export class SepayTransactionsReconcileCommandHandler implements ICommandHandler
   ): Promise<SepayTransactionsReconcileResult> {
     if (command.backfill) {
       await this.backfill(command.backfill);
-      return { scannedAccounts: 1, failedAccounts: 0 };
+      return { scannedAccounts: 1, failedAccounts: 0, failures: [] };
     }
 
     const now = new Date();
     const stableThrough = roundDownToSecond(now.getTime() - PROVIDER_LAG_MS);
     const accounts = await this.accounts.findEligible(now);
-    let failedAccounts = 0;
+    const failures: SepayReconciliationFailure[] = [];
     for (const account of accounts) {
       try {
         await this.scanPeriodic(account, stableThrough);
-      } catch {
+      } catch (error) {
         // One unavailable account must not stop other accounts from progressing.
-        failedAccounts++;
+        // The scheduler classifies and logs the error; the checkpoint stays put.
+        failures.push({ account, error });
       }
     }
-    return { scannedAccounts: accounts.length, failedAccounts };
+    return {
+      scannedAccounts: accounts.length,
+      failedAccounts: failures.length,
+      failures,
+    };
   }
 
   private async scanPeriodic(
@@ -148,6 +164,7 @@ export class SepayTransactionsReconcileCommandHandler implements ICommandHandler
       total ??= result.total;
       if (total !== result.total) {
         throw new SepayTransactionsUnavailableException(
+          SepayFailureKind.BAD_RESPONSE,
           'SePay pagination changed during the scan',
         );
       }
@@ -161,6 +178,7 @@ export class SepayTransactionsReconcileCommandHandler implements ICommandHandler
     // Offset pages can overlap or repeat. Missing IDs mean coverage was incomplete.
     if (seen.size !== total) {
       throw new SepayTransactionsUnavailableException(
+        SepayFailureKind.BAD_RESPONSE,
         'SePay pagination did not cover the reported transactions',
       );
     }
@@ -192,13 +210,28 @@ export class SepayTransactionsReconcileCommandHandler implements ICommandHandler
         )
       : null;
     const receipt = result.receipt;
+    let allocation: SepayReceiptAllocateResult | undefined;
     if (
       sourceKey &&
       receipt.sourceKey?.equals(sourceKey) &&
       receipt.receivingConnectionId === account.connectionId &&
       receipt.isAwaitingMatch()
     ) {
-      await this.commands.execute(new SepayReceiptAllocateCommand(receipt.id));
+      allocation = await this.commands.execute<
+        SepayReceiptAllocateCommand,
+        SepayReceiptAllocateResult
+      >(new SepayReceiptAllocateCommand(receipt.id));
+    }
+    // Overlapping windows replay known transfers every cycle; log recoveries only.
+    if (result.inserted) {
+      this.logger.log(
+        formatOpsEvent('sepay.reconcile.receipt_stored', {
+          txn: fingerprint(transaction.providerTransactionId),
+          receipt: receipt.id,
+          status: receipt.status,
+          allocation: allocation?.outcome,
+        }),
+      );
     }
   }
 }

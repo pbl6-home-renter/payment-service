@@ -11,6 +11,9 @@ import {
   getConfigBoolean,
   getConfigNumber,
 } from 'shared/infrastructure/config/config-value';
+import { BankAccount } from 'modules/receiving-connection/domain/value-objects/bank-account.vo';
+import { formatOpsEvent } from 'modules/payment-ops/application/services/ops-event.formatter';
+import { classifyPaymentFailure } from 'modules/payment-ops/infrastructure/logging/payment-failure.classifier';
 import { SepayTransactionsReconcileCommand } from '../../application/commands/sepay-transactions-reconcile/sepay-transactions-reconcile.command';
 import type { SepayTransactionsReconcileResult } from '../../application/commands/sepay-transactions-reconcile/sepay-transactions-reconcile.result';
 
@@ -62,21 +65,49 @@ export class SepayReconciliationScheduler
 
   private tick(): void {
     if (this.inFlight) return;
+    const startedAt = Date.now();
     this.inFlight = this.commands
       .execute<
         SepayTransactionsReconcileCommand,
         SepayTransactionsReconcileResult
       >(new SepayTransactionsReconcileCommand())
-      .then(({ failedAccounts }) => {
-        if (failedAccounts > 0) {
-          this.logger.warn(
-            `SePay reconciliation failed for ${failedAccounts} account(s)`,
-          );
-        }
-      })
-      .catch(() => this.logger.error('SePay reconciliation cycle failed'))
+      .then((result) => this.report(result, Date.now() - startedAt))
+      .catch((error: unknown) =>
+        this.logger.error(
+          formatOpsEvent('sepay.reconcile.cycle_failed', {
+            kind: classifyPaymentFailure(error),
+          }),
+        ),
+      )
       .finally(() => {
         this.inFlight = undefined;
       });
+  }
+
+  private report(
+    {
+      scannedAccounts,
+      failedAccounts,
+      failures,
+    }: SepayTransactionsReconcileResult,
+    durationMs: number,
+  ): void {
+    // The provider account ID is not a credential and is what sepay:backfill needs.
+    for (const { account, error } of failures) {
+      this.logger.warn(
+        formatOpsEvent('sepay.reconcile.account_failed', {
+          kind: classifyPaymentFailure(error),
+          provider_account: account.providerAccountId,
+          account: BankAccount.mask(account.accountNumber),
+        }),
+      );
+    }
+    const event = formatOpsEvent('sepay.reconcile.cycle', {
+      accounts: scannedAccounts,
+      failed: failedAccounts,
+      duration_ms: durationMs,
+    });
+    if (failedAccounts > 0) this.logger.warn(event);
+    else this.logger.log(event);
   }
 }

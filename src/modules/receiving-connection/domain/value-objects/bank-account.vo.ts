@@ -29,10 +29,14 @@ export class BankAccount {
 
   /** Account number safe for events, logs and non-owner views, e.g. `******6789`. */
   masked(): string {
-    const visible = this.accountNumber.slice(-VISIBLE_DIGITS);
+    return BankAccount.mask(this.accountNumber);
+  }
+
+  /** Masks any account number the same way as {@link masked}, e.g. for raw provider data. */
+  static mask(accountNumber: string): string {
+    const visible = accountNumber.slice(-VISIBLE_DIGITS);
     return (
-      '*'.repeat(Math.max(this.accountNumber.length - VISIBLE_DIGITS, 0)) +
-      visible
+      '*'.repeat(Math.max(accountNumber.length - VISIBLE_DIGITS, 0)) + visible
     );
   }
 

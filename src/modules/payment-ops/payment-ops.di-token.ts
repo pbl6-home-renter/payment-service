@@ -1,0 +1,3 @@
+export const PAYMENT_OPS_DI_TOKEN = {
+  SNAPSHOT_QUERY: Symbol('PAYMENT_OPS_SNAPSHOT_QUERY'),
+} as const;

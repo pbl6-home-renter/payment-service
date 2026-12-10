@@ -348,7 +348,11 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
       transfer(account, invoice.code),
       transfer(account, invoice.code),
     ];
-    expect(await periodic()).toEqual({ scannedAccounts: 1, failedAccounts: 0 });
+    expect(await periodic()).toEqual({
+      scannedAccounts: 1,
+      failedAccounts: 0,
+      failures: [],
+    });
     expect(await receiptCount()).toBe(2);
     expect(await ledgerCount()).toBe(2);
     expect(await ledger.sumEffectiveByInvoice(invoice.invoiceId)).toBe(
@@ -409,7 +413,11 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
       });
     try {
       const [result] = await Promise.all([periodic(), webhook(row, webhookId)]);
-      expect(result).toEqual({ scannedAccounts: 1, failedAccounts: 0 });
+      expect(result).toEqual({
+        scannedAccounts: 1,
+        failedAccounts: 0,
+        failures: [],
+      });
       expect(insertion).toHaveBeenCalledTimes(2);
     } finally {
       insertion.mockRestore();
@@ -442,8 +450,8 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
     };
     const results = await Promise.all([periodic(), periodic()]);
     expect(results).toEqual([
-      { scannedAccounts: 1, failedAccounts: 0 },
-      { scannedAccounts: 1, failedAccounts: 0 },
+      { scannedAccounts: 1, failedAccounts: 0, failures: [] },
+      { scannedAccounts: 1, failedAccounts: 0, failures: [] },
     ]);
     const saved = await checkpoint();
     expect(saved).toBeInstanceOf(Date);
@@ -496,6 +504,7 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
       expect(await periodic()).toEqual({
         scannedAccounts: 1,
         failedAccounts: 0,
+        failures: [],
       });
       newerCheckpoint = await checkpoint();
       expect(newerCheckpoint!.getTime()).toBeGreaterThan(oldBound.getTime());
@@ -504,7 +513,11 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
       resume();
       await slow;
     }
-    expect(await slow).toEqual({ scannedAccounts: 1, failedAccounts: 0 });
+    expect(await slow).toEqual({
+      scannedAccounts: 1,
+      failedAccounts: 0,
+      failures: [],
+    });
     expect(await checkpoint()).toEqual(newerCheckpoint);
     expect(await receiptCount()).toBe(2);
     expect(await ledgerCount()).toBe(2);
@@ -694,7 +707,7 @@ describe('P14-08a SePay reconciliation (PostgreSQL)', () => {
         return findEligible(time, providerAccountId);
       });
     try {
-      expect(await periodic()).toEqual({
+      expect(await periodic()).toMatchObject({
         scannedAccounts: 1,
         failedAccounts: 1,
       });

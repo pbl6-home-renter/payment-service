@@ -14,6 +14,7 @@ import { InvoiceRefundModule } from 'modules/invoice-refund/invoice-refund.modul
 import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
 import { SepayWebhookModule } from 'modules/sepay-webhook/sepay-webhook.module';
 import { SepayReconciliationModule } from 'modules/sepay-reconciliation/sepay-reconciliation.module';
+import { PaymentOpsModule } from 'modules/payment-ops/payment-ops.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { SepayReconciliationModule } from 'modules/sepay-reconciliation/sepay-re
     InvoiceCollectionModule,
     SepayWebhookModule,
     SepayReconciliationModule.withScheduler(),
+    PaymentOpsModule,
   ],
   providers: [
     {

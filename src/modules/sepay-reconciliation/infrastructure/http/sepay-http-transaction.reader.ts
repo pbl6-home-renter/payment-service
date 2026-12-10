@@ -14,6 +14,7 @@ import type {
   SepayTransactionReaderPort,
   SepayTransferWindow,
 } from '../../application/ports/sepay-transaction-reader.port';
+import { SepayFailureKind } from '../../domain/enums/sepay-failure-kind.enum';
 import { SepayTransactionsUnavailableException } from '../../domain/exceptions/sepay-transactions-unavailable.exception';
 import { SEPAY_RECONCILIATION_DI_TOKEN } from '../../sepay-reconciliation.di-token';
 import type {
@@ -63,6 +64,7 @@ export class SepayHttpTransactionReader implements SepayTransactionReaderPort {
       (pagination.has_more && response.data.length === 0)
     ) {
       throw new SepayTransactionsUnavailableException(
+        SepayFailureKind.BAD_RESPONSE,
         'SePay returned invalid pagination metadata',
       );
     }
@@ -76,6 +78,7 @@ export class SepayHttpTransactionReader implements SepayTransactionReaderPort {
         (item.transfer_type !== 'in' && item.transfer_type !== 'out')
       ) {
         throw new SepayTransactionsUnavailableException(
+          SepayFailureKind.BAD_RESPONSE,
           'SePay returned an invalid transaction identity or direction',
         );
       }
@@ -117,6 +120,7 @@ export class SepayHttpTransactionReader implements SepayTransactionReaderPort {
       maxRetryAfterMs < 0
     ) {
       throw new SepayTransactionsUnavailableException(
+        SepayFailureKind.NOT_CONFIGURED,
         'SePay transaction client is not configured',
       );
     }
@@ -133,7 +137,9 @@ export class SepayHttpTransactionReader implements SepayTransactionReaderPort {
         return response.data;
       } catch (error) {
         if (!isAxiosError(error))
-          throw new SepayTransactionsUnavailableException();
+          throw new SepayTransactionsUnavailableException(
+            SepayFailureKind.UNAVAILABLE,
+          );
         const status = error.response?.status;
         const retryable =
           status === undefined || status === 429 || status >= 500;
@@ -143,7 +149,7 @@ export class SepayHttpTransactionReader implements SepayTransactionReaderPort {
           attempt >= maxRetries ||
           (retryAfter !== undefined && retryAfter > maxRetryAfterMs)
         ) {
-          throw new SepayTransactionsUnavailableException();
+          throw new SepayTransactionsUnavailableException(failureKind(status));
         }
         await delay(retryAfter ?? retryDelayMs * 2 ** attempt);
       }
@@ -162,6 +168,7 @@ function normalizeTransfer(
     item.amount_in <= 0
   ) {
     throw new SepayTransactionsUnavailableException(
+      SepayFailureKind.BAD_RESPONSE,
       'SePay returned an invalid incoming amount',
     );
   }
@@ -169,6 +176,7 @@ function normalizeTransfer(
   const occurredAt = parseSepayTransactionTime(rawDate ?? undefined);
   if (occurredAt && (occurredAt < window.from || occurredAt > window.through)) {
     throw new SepayTransactionsUnavailableException(
+      SepayFailureKind.BAD_RESPONSE,
       'SePay returned a transaction outside the requested window',
     );
   }
@@ -210,6 +218,14 @@ function text(value: unknown): string | null {
   return typeof value === 'string'
     ? Buffer.from(value.replaceAll('\0', '')).toString('utf8').trim() || null
     : null;
+}
+
+function failureKind(status: number | undefined): SepayFailureKind {
+  if (status === undefined || status >= 500)
+    return SepayFailureKind.UNAVAILABLE;
+  if (status === 429) return SepayFailureKind.RATE_LIMITED;
+  if (status === 401 || status === 403) return SepayFailureKind.AUTH_REJECTED;
+  return SepayFailureKind.REQUEST_REJECTED;
 }
 
 function retryAfterMs(value: unknown): number | undefined {

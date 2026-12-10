@@ -3,6 +3,8 @@ import { MESSAGE_BROKER_DI_TOKEN } from 'shared/application/di-tokens';
 import { IMessageBrokerPublisher } from 'shared/application/ports/message-broker-publisher.port';
 import { IntegrationEvent } from 'shared/application/messaging/integration-event';
 import { OutboxConfig } from 'shared/application/messaging/outbox.config';
+import { PaymentFailureKind } from 'modules/payment-ops/domain/enums/payment-failure-kind.enum';
+import { formatOpsEvent } from 'modules/payment-ops/application/services/ops-event.formatter';
 import { OUTBOX_DI_TOKEN } from '../../outbox.di-token';
 import { OutboxRepository } from '../../domain/repositories/outbox.repository';
 import { OutboxMessage } from '../../domain/entities/outbox-message.entity';
@@ -82,7 +84,16 @@ export class OutboxRelayHandler {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
 
-      this.logger.error(`Outbox message ${message.id} failed: ${reason}`);
+      this.logger.error(
+        formatOpsEvent('outbox.publish_failed', {
+          kind: PaymentFailureKind.BROKER_ERROR,
+          message: message.id,
+          type: message.eventType,
+          aggregate: message.aggregateId,
+          attempt: message.retryCount + 1,
+          reason,
+        }),
+      );
 
       // P14-08b: a broker outage must never exhaust payment notifications.
       // Keep the stored event ID so Community can deduplicate ambiguous confirms.
@@ -95,9 +106,14 @@ export class OutboxRelayHandler {
       if (message.status === OutboxStatus.FAILED) {
         // FAILED blocks every later event of this aggregate until it is requeued.
         this.logger.error(
-          `Outbox message ${message.id} (${message.eventType}) is FAILED after ` +
-            `${message.retryCount} attempts; aggregate ${message.aggregateId} is blocked. ` +
-            `Fix the cause, then run: npm run outbox:requeue -- ${message.id}`,
+          formatOpsEvent('outbox.message_failed', {
+            kind: PaymentFailureKind.BROKER_ERROR,
+            message: message.id,
+            type: message.eventType,
+            aggregate: message.aggregateId,
+            attempts: message.retryCount,
+            hint: `npm run outbox:requeue -- ${message.id}`,
+          }),
         );
       }
     }
@@ -112,11 +128,13 @@ export class OutboxRelayHandler {
           `Outbox message ${message.id} was processed after its claim expired`,
         );
       }
-    } catch (error) {
+    } catch {
+      // Driver errors can echo the payload as a query parameter; log the kind only.
       this.logger.error(
-        `Outbox message ${message.id} could not be saved: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        formatOpsEvent('outbox.save_failed', {
+          kind: PaymentFailureKind.DB_ERROR,
+          message: message.id,
+        }),
       );
     }
   }
