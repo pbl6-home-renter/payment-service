@@ -23,6 +23,8 @@ import { RECEIPT_LEDGER_DI_TOKEN } from 'modules/receipt-ledger/receipt-ledger.d
 import { IdempotencyKeyReusedException } from '../../../domain/exceptions/idempotency-key-reused.exception';
 import { ManualReceiptActorForbiddenException } from '../../../domain/exceptions/manual-receipt-actor-forbidden.exception';
 import { ReceiptNotFoundException } from '../../../domain/exceptions/receipt-not-found.exception';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { AdjustmentNotificationOutboxPort } from '../../ports/adjustment-notification-outbox.port';
 import { ManualAdjustmentRecordCommand } from './manual-adjustment-record.command';
 
 /**
@@ -48,6 +50,8 @@ export class ManualAdjustmentRecordCommandHandler implements ICommandHandler<
     private readonly refunds: InvoiceRefundRepository,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: AdjustmentNotificationOutboxPort,
   ) {}
 
   async execute(command: ManualAdjustmentRecordCommand): Promise<LedgerEntry> {
@@ -130,6 +134,7 @@ export class ManualAdjustmentRecordCommandHandler implements ICommandHandler<
         }
 
         await this.ledger.append(entry, context);
+        await this.notifications.appendAdjusted(entry, invoice, context);
         return entry;
       });
     } catch (error) {

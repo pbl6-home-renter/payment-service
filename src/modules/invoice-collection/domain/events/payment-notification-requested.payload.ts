@@ -6,7 +6,12 @@ export function paymentNotificationRequestedPayload(
   landlordId: Uuid,
   tenantIds: readonly Uuid[] | null | undefined,
   amount: number,
-  content: { messageKey: string; title: string; body: string },
+  content: {
+    messageKey: string;
+    title: string;
+    body: string;
+    amountField?: 'amount' | 'delta';
+  },
 ): Record<string, unknown> {
   // Tenancy supplies linked account IDs. An unlinked tenant has no recipient ID.
   const recipients = [landlordId, ...(tenantIds ?? [])]
@@ -24,7 +29,7 @@ export function paymentNotificationRequestedPayload(
       data: {
         messageKey: content.messageKey,
         invoiceId,
-        amount: String(amount),
+        [content.amountField ?? 'amount']: String(amount),
       },
     },
   };
