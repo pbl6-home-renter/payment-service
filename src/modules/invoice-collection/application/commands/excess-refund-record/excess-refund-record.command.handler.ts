@@ -22,6 +22,8 @@ import { IdempotencyKeyReusedException } from '../../../domain/exceptions/idempo
 import { ManualReceiptActorForbiddenException } from '../../../domain/exceptions/manual-receipt-actor-forbidden.exception';
 import { InvoiceCollectionCalculator } from '../../../domain/services/invoice-collection.calculator';
 import { ExcessRefundRecordCommand } from './excess-refund-record.command';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { RefundNotificationOutboxPort } from '../../ports/refund-notification-outbox.port';
 
 /**
  * Records that the landlord returned excess money outside Rentify (P14-D111). Nothing
@@ -48,6 +50,8 @@ export class ExcessRefundRecordCommandHandler implements ICommandHandler<
     private readonly refunds: InvoiceRefundRepository,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: RefundNotificationOutboxPort,
   ) {}
 
   async execute(command: ExcessRefundRecordCommand): Promise<InvoiceRefund> {
@@ -128,7 +132,11 @@ export class ExcessRefundRecordCommandHandler implements ICommandHandler<
         context,
       );
       // The same key was committed meanwhile by a request on another invoice.
-      return inserted ? refund : replay(refund, idempotency);
+      if (!inserted) {
+        return replay(refund, idempotency);
+      }
+      await this.notifications.appendRefunded(refund, invoice, context);
+      return refund;
     });
   }
 }

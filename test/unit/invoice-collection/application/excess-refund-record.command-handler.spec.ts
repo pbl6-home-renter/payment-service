@@ -114,6 +114,7 @@ describe('ExcessRefundRecordCommandHandler', () => {
       locks,
       refunds,
       unitOfWork,
+      { appendRefunded: jest.fn(async () => undefined) },
     );
   });
 
