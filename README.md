@@ -27,3 +27,12 @@ npm run sepay:backfill:prod -- <provider-account-id> 2026-12-01T00:00:00Z 2026-1
 ```
 
 Backfill uses the same receipt ingest and matcher and leaves the periodic checkpoint untouched. Retry the same interval after a failed run. Cross-channel correlation uses the PM-approved P14-01 assumption that the account ID and bank reference agree between the webhook and API v2.
+
+## Operations monitoring
+
+Operational logs are single lines of `event=<name> key=value`. They never contain raw provider payloads, signatures, tokens or full account numbers; SePay transaction IDs appear as a 12-character SHA-256 fingerprint. Failures carry a `kind` (`sepay_*`, `db_error`, `broker_error`, `peer_unavailable`, ...) that says which dependency to check.
+
+Every five minutes the service logs `event=payment.ops.snapshot` (review queue, outbox age, reconciliation lag) and one `event=payment.ops.alert` per threshold breach. Thresholds are the `PAYMENT_OPS_*` variables in `.env.example`.
+
+Read the logs with the **Fetch Payment Logs** GitHub Actions workflow instead of SSH. The runbook is `docs/runbook-payment-ops.md`.
+

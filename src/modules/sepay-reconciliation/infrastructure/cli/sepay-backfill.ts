@@ -3,6 +3,8 @@ import { NestFactory } from '@nestjs/core';
 import { CommandBus } from '@nestjs/cqrs';
 import { isISO8601 } from 'class-validator';
 import { isValidUuid, type Uuid } from 'shared/domain/value-objects/uuid.vo';
+import { formatOpsEvent } from 'modules/payment-ops/application/services/ops-event.formatter';
+import { classifyPaymentFailure } from 'modules/payment-ops/infrastructure/logging/payment-failure.classifier';
 import { SepayTransactionsReconcileCommand } from '../../application/commands/sepay-transactions-reconcile/sepay-transactions-reconcile.command';
 import { SepayBackfillModule } from './sepay-backfill.module';
 
@@ -36,7 +38,13 @@ async function main(): Promise<void> {
         through: new Date(end),
       }),
     );
-    logger.log('SePay backfill completed');
+    logger.log(
+      formatOpsEvent('sepay.backfill.completed', {
+        provider_account: providerAccountId.toLowerCase(),
+        from: start,
+        through: end,
+      }),
+    );
   } finally {
     await app.close();
   }
@@ -50,7 +58,12 @@ function isDateTime(value?: string): value is string {
   );
 }
 
-void main().catch(() => {
+void main().catch((error: unknown) => {
+  logger.error(
+    formatOpsEvent('sepay.backfill.failed', {
+      kind: classifyPaymentFailure(error),
+    }),
+  );
   logger.error(
     'SePay backfill failed. Check the account, time window and dependencies before retrying.',
   );

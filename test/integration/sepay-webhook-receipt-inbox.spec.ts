@@ -409,6 +409,9 @@ describe('P14-06b SePay webhook receipt inbox (PostgreSQL)', () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => {});
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
     await database.query(`
       ALTER TABLE money_receipts ADD CONSTRAINT test_webhook_write
       CHECK (provider_transaction_id <> '114') NOT VALID
@@ -422,8 +425,16 @@ describe('P14-06b SePay webhook receipt inbox (PostgreSQL)', () => {
         '[HttpException] InternalServerErrorException (500) [INTERNAL_SERVER_ERROR]: Internal Server Error - Path: ' +
           path,
       );
+      // P14-08c: the failure is classified without echoing payment data.
+      const logged = error.mock.calls.map(([line]) => String(line));
+      expect(logged).toContainEqual(
+        expect.stringMatching(
+          /^event=sepay\.webhook\.failed kind=db_error txn=[0-9a-f]{12}$/,
+        ),
+      );
       expect(await count()).toBe(0);
     } finally {
+      error.mockRestore();
       await database.query(
         'ALTER TABLE money_receipts DROP CONSTRAINT test_webhook_write',
       );

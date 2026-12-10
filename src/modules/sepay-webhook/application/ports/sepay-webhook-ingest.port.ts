@@ -1,3 +1,5 @@
+import type { SepayWebhookIngestResult } from '../models/sepay-webhook-ingest-result.model';
+
 export interface SepayWebhookIncomingTransfer {
   readonly id: number;
   readonly gateway: string;
@@ -9,8 +11,6 @@ export interface SepayWebhookIncomingTransfer {
   readonly transactionDate?: string;
   readonly content?: string;
 }
-
-export type SepayWebhookIngestResult = 'stored' | 'duplicate';
 
 export interface SepayWebhookIngestPort {
   /** Resolve only after committing the receipt or finding a durable duplicate. */

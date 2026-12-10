@@ -5,6 +5,8 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ApiConfigService } from 'shared/infrastructure/config/api-config.service';
+import { formatOpsEvent } from 'modules/payment-ops/application/services/ops-event.formatter';
+import { classifyPaymentFailure } from 'modules/payment-ops/infrastructure/logging/payment-failure.classifier';
 import { OutboxRelayHandler } from '../../application/outbox-relay/outbox-relay.handler';
 
 @Injectable()
@@ -40,7 +42,9 @@ export class OutboxRelayScheduler implements OnModuleInit, OnModuleDestroy {
       .execute()
       .catch((error: unknown) =>
         this.logger.error(
-          error instanceof Error ? error.message : String(error),
+          formatOpsEvent('outbox.relay_failed', {
+            kind: classifyPaymentFailure(error),
+          }),
         ),
       )
       .finally(() => {

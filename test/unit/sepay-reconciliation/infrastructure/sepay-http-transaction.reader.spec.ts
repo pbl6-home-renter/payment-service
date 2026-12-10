@@ -1,6 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { generateUuid } from 'shared/domain/value-objects/uuid.vo';
 import type { ApiConfigService } from 'shared/infrastructure/config/api-config.service';
+import { SepayFailureKind } from 'modules/sepay-reconciliation/domain/enums/sepay-failure-kind.enum';
 import { SepayTransactionsUnavailableException } from 'modules/sepay-reconciliation/domain/exceptions/sepay-transactions-unavailable.exception';
 import { SepayHttpTransactionReader } from 'modules/sepay-reconciliation/infrastructure/http/sepay-http-transaction.reader';
 
@@ -100,5 +101,72 @@ describe('SePay transaction API retry policy', () => {
       reader.readPage(generateUuid(), window, 1),
     ).rejects.toBeInstanceOf(SepayTransactionsUnavailableException);
     expect(adapter).not.toHaveBeenCalled();
+  });
+});
+
+describe('SePay transaction API failure kinds (P14-08c)', () => {
+  function httpError(config: InternalAxiosRequestConfig, status?: number) {
+    return new AxiosError(
+      'failed',
+      status === undefined ? 'ECONNABORTED' : 'ERR_BAD_RESPONSE',
+      config,
+      undefined,
+      status === undefined
+        ? undefined
+        : { config, status, statusText: '', headers: {}, data: {} },
+    );
+  }
+
+  it.each([
+    [429, SepayFailureKind.RATE_LIMITED],
+    [503, SepayFailureKind.UNAVAILABLE],
+    [undefined, SepayFailureKind.UNAVAILABLE],
+    [401, SepayFailureKind.AUTH_REJECTED],
+    [403, SepayFailureKind.AUTH_REJECTED],
+    [400, SepayFailureKind.REQUEST_REJECTED],
+  ])('tags HTTP %s as %s after retries', async (status, kind) => {
+    const adapter = jest.fn(async (request: InternalAxiosRequestConfig) => {
+      throw httpError(request, status);
+    });
+    const reader = new SepayHttpTransactionReader(
+      axios.create({ adapter }),
+      config(1_000),
+    );
+    await expect(
+      reader.readPage(generateUuid(), window, 1),
+    ).rejects.toMatchObject({
+      kind,
+    });
+  });
+
+  it('tags malformed pagination as a bad response', async () => {
+    const adapter = jest.fn(async (request: InternalAxiosRequestConfig) => ({
+      config: request,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      data: { status: 'success', data: [] },
+    }));
+    const reader = new SepayHttpTransactionReader(
+      axios.create({ adapter }),
+      config(1_000),
+    );
+    await expect(
+      reader.readPage(generateUuid(), window, 1),
+    ).rejects.toMatchObject({
+      kind: SepayFailureKind.BAD_RESPONSE,
+    });
+  });
+
+  it('tags missing configuration before sending a request', async () => {
+    const reader = new SepayHttpTransactionReader(
+      axios.create({ adapter: jest.fn() }),
+      config(1_000, 'https://userapi.sepay.vn'),
+    );
+    await expect(
+      reader.readPage(generateUuid(), window, 1),
+    ).rejects.toMatchObject({
+      kind: SepayFailureKind.NOT_CONFIGURED,
+    });
   });
 });

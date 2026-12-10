@@ -1,0 +1,134 @@
+name: Fetch Payment Logs
+
+# Pulls the payment container logs from the internal EC2 host so operators
+# never need to SSH in. Logs are masked by the service (no raw payload, secret
+# or full account number), but artifacts are still kept for a short time only.
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'Time window passed to docker logs --since (e.g. 30m, 2h, 1d)'
+        required: true
+        default: '2h'
+        type: string
+      filter:
+        description: 'ops = payment/sepay/outbox events, errors = WARN/ERROR lines, all = everything'
+        required: true
+        default: 'ops'
+        type: choice
+        options:
+          - ops
+          - errors
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fetch-payment-logs
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    name: Fetch logs from EC2
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER || 'ubuntu' }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      SINCE: ${{ inputs.since }}
+      FILTER: ${{ inputs.filter }}
+      CONTAINER: payment
+
+    steps:
+      - name: Validate inputs
+        run: |
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "::error::EC2_HOST or EC2_SSH_KEY is not configured."
+            exit 1
+          fi
+          # Only allow a plain duration so the value is safe inside the remote command.
+          if ! [[ "$SINCE" =~ ^[0-9]{1,4}[smhd]$ ]]; then
+            echo "::error::'since' must look like 30m, 2h or 1d."
+            exit 1
+          fi
+          # docker logs --since does not accept days; convert to hours.
+          if [[ "$SINCE" == *d ]]; then
+            echo "SINCE=$(( ${SINCE%d} * 24 ))h" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh-keyscan -T 10 -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Download container logs
+        run: |
+          mkdir -p logs
+          ssh -i ~/.ssh/ec2_key -o BatchMode=yes -o ConnectTimeout=15 \
+            "$EC2_USER@$EC2_HOST" \
+            "docker logs --timestamps --since '$SINCE' '$CONTAINER' 2>&1" \
+            > logs/raw.log
+          echo "Downloaded $(wc -l < logs/raw.log) lines."
+
+      - name: Filter logs
+        run: |
+          # Strip ANSI colours written by the Nest logger.
+          sed -E 's/\x1B\[[0-9;]*m//g' logs/raw.log > logs/all.log
+          case "$FILTER" in
+            ops)    grep -E 'event=(payment|sepay|outbox)\.' logs/all.log > logs/payment.log || true ;;
+            errors) grep -E '\b(WARN|ERROR)\b' logs/all.log > logs/payment.log || true ;;
+            all)    cp logs/all.log logs/payment.log ;;
+          esac
+          rm logs/raw.log
+          [ "$FILTER" = "all" ] && rm logs/all.log || true
+
+      - name: Write job summary
+        run: |
+          # The snapshot is logged at LOG level, so read it from the unfiltered file.
+          full=logs/all.log
+          [ -f "$full" ] || full=logs/payment.log
+          snapshot=$(grep 'event=payment.ops.snapshot ' "$full" | tail -n 1 || true)
+          {
+            echo "## Payment logs ($FILTER, last $SINCE)"
+            echo
+            echo "| Signal | Count |"
+            echo "|---|---|"
+            echo "| ERROR lines | $(grep -cE '\bERROR\b' "$full" || true) |"
+            echo "| WARN lines | $(grep -cE '\bWARN\b' "$full" || true) |"
+            echo "| Webhook auth failures | $(grep -c 'event=sepay.webhook.auth_failed' "$full" || true) |"
+            echo "| Ops alerts | $(grep -c 'event=payment.ops.alert' "$full" || true) |"
+            # One row per failure kind (sepay_*, db_error, broker_error, peer_unavailable, ...).
+            grep -oE 'kind=[a-z_]+' "$full" | sort | uniq -c | sort -rn \
+              | awk '{ printf "| %s | %s |\n", $2, $1 }' || true
+            echo
+            echo "### Latest ops snapshot"
+            echo '```'
+            echo "${snapshot:-(none in window)}"
+            echo '```'
+            echo
+            echo "### Alerts in window"
+            echo '```'
+            grep 'event=payment.ops.alert' "$full" | tail -n 20 || true
+            echo '```'
+            echo
+            echo "### Last 30 WARN/ERROR lines"
+            echo '```'
+            grep -E '\b(WARN|ERROR)\b' logs/payment.log | tail -n 30 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload logs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: payment-logs-${{ github.run_id }}
+          path: logs/
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/ec2_key
