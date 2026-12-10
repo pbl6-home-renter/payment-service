@@ -21,8 +21,16 @@ import { ResponseTransformInterceptor } from 'shared/presentation/http/intercept
 import { AppValidationPipe } from 'shared/presentation/http/pipes/app-validation.pipe';
 import { SecurityModule } from 'shared/security.module';
 import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
+import { INVOICE_COLLECTION_DI_TOKEN } from 'modules/invoice-collection/invoice-collection.di-token';
+import { PaymentNotificationOutboxAdapter } from 'modules/invoice-collection/infrastructure/messaging/payment-notification-outbox.adapter';
 import { InvoiceRefundTypeormEntity } from 'modules/invoice-refund/infrastructure/persistence/invoice-refund.typeorm-entity';
+import { OutboxRelayHandler } from 'modules/outbox/application/outbox-relay/outbox-relay.handler';
+import { OutboxStatus } from 'modules/outbox/domain/enums/outbox-status.enum';
+import { OutboxTypeormEntity } from 'modules/outbox/infrastructure/persistence/outbox.typeorm-entity';
+import { TypeOrmOutboxRepository } from 'modules/outbox/infrastructure/persistence/outbox.repository';
+import { OUTBOX_DI_TOKEN } from 'modules/outbox/outbox.di-token';
 import { LedgerEntryTypeormEntity } from 'modules/receipt-ledger/infrastructure/persistence/ledger-entry.typeorm-entity';
+import type { IntegrationEvent } from 'shared/application/messaging/integration-event';
 
 @Module({})
 class IntegrationInfrastructureModule {}
@@ -43,10 +51,10 @@ const refundOf = (amount: string, reason = 'Returned the overpayment') => ({
   reason,
 });
 
-// P14_EXCESS_REFUND_TEST_DATABASE_URL=postgres://.../p14_excess_refunds_test npm test -- --runInBand --roots test/integration --testPathPattern excess-refund
+// P14_EXCESS_REFUND_TEST_DATABASE_URL=postgres://.../p14_excess_refunds_test npm test -- --runInBand --roots test/integration --testPathPatterns excess-refund
 jest.setTimeout(20_000);
 
-describe('P14-07c excess refund API (PostgreSQL)', () => {
+describe('Excess refund API and notifications (PostgreSQL)', () => {
   let app: INestApplication;
   let peer: Server;
   let database: DataSource;
@@ -54,7 +62,7 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
   let ownerToken: string;
   let otherToken: string;
   let lockedToken: string;
-  const invoices = new Map<string, Uuid>();
+  const invoices = new Map<string, { landlordId: Uuid; tenantIds: string[] }>();
 
   beforeAll(async () => {
     const databaseUrl = process.env.P14_EXCESS_REFUND_TEST_DATABASE_URL;
@@ -91,15 +99,15 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
         /^\/internal\/payment\/invoices\//,
         '',
       );
-      const landlordId = invoices.get(invoiceId);
+      const invoice = invoices.get(invoiceId);
       response.setHeader('content-type', 'application/json');
       if (url.pathname === '/jwks') {
         response.end(JSON.stringify({ keys: [jwk] }));
       } else if (request.headers['x-service-token'] !== serviceToken) {
         response.writeHead(401).end();
       } else if (
-        !landlordId ||
-        landlordId !== url.searchParams.get('actorId')
+        !invoice ||
+        invoice.landlordId !== url.searchParams.get('actorId')
       ) {
         response
           .writeHead(404)
@@ -111,10 +119,10 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
             code: 'INVOICE_PAYMENT_CONTEXT_FETCHED',
             data: {
               invoiceId,
-              landlordId,
+              landlordId: invoice.landlordId,
               invoiceStatus: 'issued',
               totalAmount: INVOICE_TOTAL,
-              tenantIds: [],
+              tenantIds: invoice.tenantIds,
               tenantSnapshotAvailable: true,
             },
           }),
@@ -192,6 +200,10 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
     }
   });
 
+  beforeEach(async () => {
+    await database.getRepository(OutboxTypeormEntity).clear();
+  });
+
   async function call(invoiceId: string, endpoint: string, init: RequestInit) {
     const response = await fetch(
       paymentUrl + '/api/v1/payments/invoices/' + invoiceId + '/' + endpoint,
@@ -228,9 +240,9 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
   }
 
   /** An issued 3,000,000 VND invoice already paid 3,100,000 VND in cash. */
-  async function overpaidInvoice(): Promise<Uuid> {
+  async function overpaidInvoice(tenantIds: string[] = []): Promise<Uuid> {
     const invoiceId = generateUuid();
-    invoices.set(invoiceId, owner);
+    invoices.set(invoiceId, { landlordId: owner, tenantIds });
     expect((await post(invoiceId, 'manual-receipts', overpayment)).status).toBe(
       201,
     );
@@ -243,12 +255,24 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
       .find({ where: { invoiceId } });
   }
 
+  function refundEvents() {
+    return database
+      .getRepository(OutboxTypeormEntity)
+      .findBy({ aggregateType: 'InvoiceRefund' });
+  }
+
   function failure(status: number, code: string) {
     return { status, body: { statusCode: status, code } };
   }
 
-  it('records the 100k excess and keeps the invoice paid', async () => {
-    const invoiceId = await overpaidInvoice();
+  it('records the 100k excess and queues an allowlisted event for both accounts', async () => {
+    const tenant = generateUuid();
+    const invoiceId = await overpaidInvoice([
+      tenant,
+      tenant.toUpperCase(),
+      owner,
+      '00000000-0000-0000-0000-000000000000',
+    ]);
     const ledgerBefore = await database
       .getRepository(LedgerEntryTypeormEntity)
       .count({ where: { invoiceId } });
@@ -284,15 +308,36 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
     ).toBe(ledgerBefore);
     const [row] = await refundRows(invoiceId);
     expect(row.actorId).toBe(owner);
+    const events = await refundEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      aggregateId: row.id,
+      eventType: 'notification.requested',
+      routingKey: 'notification.requested',
+      status: OutboxStatus.PENDING,
+      headers: { occurredAt: '2026-12-02T02:00:00.000Z' },
+    });
+    expect(events[0].payload).toEqual({
+      sourceService: 'payment-service',
+      recipientUserIds: [owner, tenant],
+      notification: {
+        type: 'invoice',
+        title: 'Excess payment refunded',
+        body: 'An excess payment of 100000 VND has been refunded for your invoice.',
+        deepLink: `/invoices/${invoiceId}`,
+        data: { messageKey: 'payment.refunded', invoiceId, amount: '100000' },
+      },
+    });
   });
 
-  it('rejects 101k and stores nothing', async () => {
+  it('rejects 101k without creating a refund or a refund event', async () => {
     const invoiceId = await overpaidInvoice();
 
     expect(await post(invoiceId, 'refunds', refundOf('100001'))).toMatchObject(
       failure(409, 'REFUND_EXCEEDS_EXCESS'),
     );
     expect(await refundRows(invoiceId)).toHaveLength(0);
+    expect(await refundEvents()).toHaveLength(0);
   });
 
   it('lets only one of two concurrent 60k refunds through', async () => {
@@ -308,6 +353,7 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
       failure(409, 'REFUND_EXCEEDS_EXCESS'),
     );
     expect(await refundRows(invoiceId)).toHaveLength(1);
+    expect(await refundEvents()).toHaveLength(1);
   });
 
   it('replays a retry with the same key and refuses a different payload', async () => {
@@ -326,6 +372,46 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
     expect(
       await post(invoiceId, 'refunds', refundOf('50000'), key),
     ).toMatchObject(failure(409, 'IDEMPOTENCY_KEY_REUSED'));
+    expect(await refundEvents()).toHaveLength(1);
+  });
+
+  it('records and queues a landlord-only refund when tenantIds is empty', async () => {
+    const invoiceId = await overpaidInvoice();
+
+    expect((await post(invoiceId, 'refunds', refundOf('100000'))).status).toBe(
+      201,
+    );
+    expect(await refundRows(invoiceId)).toHaveLength(1);
+    const events = await refundEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].payload.recipientUserIds).toEqual([owner]);
+  });
+
+  it('rolls back the refund and the outbox row together and accepts a retry', async () => {
+    const invoiceId = await overpaidInvoice();
+    const key = generateUuid();
+    const request = refundOf('100000');
+    const sink = app.get<PaymentNotificationOutboxAdapter>(
+      INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX,
+    );
+    const append = sink.appendRefunded.bind(sink);
+    const failOnce = jest
+      .spyOn(sink, 'appendRefunded')
+      .mockImplementationOnce(async (...args) => {
+        await append(...args);
+        throw new Error('Fail after appending the refund outbox row');
+      });
+    try {
+      expect((await post(invoiceId, 'refunds', request, key)).status).toBe(500);
+    } finally {
+      failOnce.mockRestore();
+    }
+    expect(await refundRows(invoiceId)).toHaveLength(0);
+    expect(await refundEvents()).toHaveLength(0);
+
+    expect((await post(invoiceId, 'refunds', request, key)).status).toBe(201);
+    expect(await refundRows(invoiceId)).toHaveLength(1);
+    expect(await refundEvents()).toHaveLength(1);
   });
 
   it('hides the invoice from another landlord and refuses a locked one', async () => {
@@ -371,5 +457,52 @@ describe('P14-07c excess refund API (PostgreSQL)', () => {
         .status,
     ).toBe(422);
     expect(await refundRows(invoiceId)).toHaveLength(0);
+  });
+
+  it('publishes a refund retry with the event ID stored in the outbox', async () => {
+    const invoiceId = await overpaidInvoice([generateUuid()]);
+    expect((await post(invoiceId, 'refunds', refundOf('100000'))).status).toBe(
+      201,
+    );
+    const [stored] = await refundEvents();
+    const attempts: IntegrationEvent[] = [];
+    const relay = new OutboxRelayHandler(
+      app.get<TypeOrmOutboxRepository>(OUTBOX_DI_TOKEN.REPOSITORY),
+      {
+        async publishWithConfirm(event) {
+          if (event.aggregateType === 'InvoiceRefund') {
+            attempts.push(event);
+            if (attempts.length === 1) {
+              throw new Error('Broker confirmation lost');
+            }
+          }
+        },
+      },
+      {
+        relayEnabled: false,
+        relayIntervalMs: 1000,
+        relayBatchSize: 10,
+        publishTimeoutMs: 100,
+        claimTimeoutMs: 60000,
+        maxAttempts: 1,
+        retryBaseDelayMs: 1,
+        retryMaxDelayMs: 2,
+        retentionMs: 86400000,
+      },
+    );
+    await relay.execute();
+    expect(await refundEvents()).toMatchObject([
+      { id: stored.id, status: OutboxStatus.PENDING, retryCount: 1 },
+    ]);
+    await database
+      .getRepository(OutboxTypeormEntity)
+      .update(stored.id, { availableAt: new Date(0) });
+    await relay.execute();
+
+    expect(attempts.map((event) => event.id)).toEqual([stored.id, stored.id]);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(await refundEvents()).toMatchObject([
+      { id: stored.id, status: OutboxStatus.PUBLISHED, retryCount: 1 },
+    ]);
   });
 });

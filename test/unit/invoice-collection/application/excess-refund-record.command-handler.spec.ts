@@ -40,6 +40,7 @@ describe('ExcessRefundRecordCommandHandler', () => {
   let lock: InvoiceCollectionLock;
   let refunds: jest.Mocked<InvoiceRefundRepository>;
   let handler: ExcessRefundRecordCommandHandler;
+  const notifications = { appendRefunded: jest.fn(async () => undefined) };
 
   function command(
     amount: number,
@@ -63,6 +64,7 @@ describe('ExcessRefundRecordCommandHandler', () => {
     invoiceStatus = InvoiceStatus.ISSUED;
     invoiceOwner = landlordId;
     lock = InvoiceCollectionLock.open(invoiceId, landlordId);
+    notifications.appendRefunded.mockClear();
 
     const findByKey = (owner: Uuid, key: Uuid) =>
       stored.find((r) => r.landlordId === owner && r.idempotency.key === key) ??
@@ -114,6 +116,7 @@ describe('ExcessRefundRecordCommandHandler', () => {
       locks,
       refunds,
       unitOfWork,
+      notifications,
     );
   });
 
@@ -167,6 +170,7 @@ describe('ExcessRefundRecordCommandHandler', () => {
     expect(again.id).toBe(first.id);
     expect(stored).toHaveLength(1);
     expect(refunds.insertOnce).toHaveBeenCalledTimes(1);
+    expect(notifications.appendRefunded).toHaveBeenCalledTimes(1);
   });
 
   it('rejects the same key with a different payload', async () => {
@@ -201,6 +205,7 @@ describe('ExcessRefundRecordCommandHandler', () => {
     await expect(handler.execute(command(10_000, key))).rejects.toBeInstanceOf(
       IdempotencyKeyReusedException,
     );
+    expect(notifications.appendRefunded).not.toHaveBeenCalled();
   });
 
   it('refuses a landlord who is not active', async () => {

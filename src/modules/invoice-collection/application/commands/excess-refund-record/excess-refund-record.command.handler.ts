@@ -21,6 +21,8 @@ import { RECEIPT_LEDGER_DI_TOKEN } from 'modules/receipt-ledger/receipt-ledger.d
 import { IdempotencyKeyReusedException } from '../../../domain/exceptions/idempotency-key-reused.exception';
 import { ManualReceiptActorForbiddenException } from '../../../domain/exceptions/manual-receipt-actor-forbidden.exception';
 import { InvoiceCollectionCalculator } from '../../../domain/services/invoice-collection.calculator';
+import { INVOICE_COLLECTION_DI_TOKEN } from '../../../invoice-collection.di-token';
+import type { RefundNotificationOutboxPort } from '../../ports/payment-notification-outbox.port';
 import { ExcessRefundRecordCommand } from './excess-refund-record.command';
 
 /**
@@ -48,6 +50,8 @@ export class ExcessRefundRecordCommandHandler implements ICommandHandler<
     private readonly refunds: InvoiceRefundRepository,
     @Inject(UNIT_OF_WORK_DI_TOKEN)
     private readonly unitOfWork: IUnitOfWork,
+    @Inject(INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX)
+    private readonly notifications: RefundNotificationOutboxPort,
   ) {}
 
   async execute(command: ExcessRefundRecordCommand): Promise<InvoiceRefund> {
@@ -128,7 +132,11 @@ export class ExcessRefundRecordCommandHandler implements ICommandHandler<
         context,
       );
       // The same key was committed meanwhile by a request on another invoice.
-      return inserted ? refund : replay(refund, idempotency);
+      if (!inserted) {
+        return replay(refund, idempotency);
+      }
+      await this.notifications.appendRefunded(refund, invoice, context);
+      return refund;
     });
   }
 }

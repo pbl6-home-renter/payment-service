@@ -1,6 +1,7 @@
 import type { DomainEvent } from 'shared/domain/base/domain-event';
-import { isValidUuid, type Uuid } from 'shared/domain/value-objects/uuid.vo';
+import type { Uuid } from 'shared/domain/value-objects/uuid.vo';
 import { PaymentNotificationConstant } from '../constants/payment-notification.constant';
+import { paymentNotificationRequestedPayload } from './payment-notification-requested.payload';
 
 export class PaymentReceivedNotificationRequestedEvent implements DomainEvent {
   readonly eventType = PaymentNotificationConstant.EVENT_TYPE;
@@ -16,25 +17,16 @@ export class PaymentReceivedNotificationRequestedEvent implements DomainEvent {
     amount: number,
     readonly occurredAt: Date,
   ) {
-    // Tenancy returns linked account IDs, never tenant profile IDs. A tenant
-    // without an account must not prevent the landlord's receipt being recorded.
-    const recipients = [landlordId, ...(tenantIds ?? [])]
-      .filter((id) => typeof id === 'string' && isValidUuid(id))
-      .map((id) => id.toLowerCase());
-    this.payload = {
-      sourceService: PaymentNotificationConstant.SOURCE_SERVICE,
-      recipientUserIds: [...new Set(recipients)],
-      notification: {
-        type: PaymentNotificationConstant.TYPE,
+    this.payload = paymentNotificationRequestedPayload(
+      invoiceId,
+      landlordId,
+      tenantIds,
+      amount,
+      {
+        messageKey: PaymentNotificationConstant.RECEIVED_MESSAGE_KEY,
         title: PaymentNotificationConstant.RECEIVED_TITLE,
         body: PaymentNotificationConstant.receivedBody(amount),
-        deepLink: PaymentNotificationConstant.invoiceDeepLink(invoiceId),
-        data: {
-          messageKey: PaymentNotificationConstant.RECEIVED_MESSAGE_KEY,
-          invoiceId,
-          amount: String(amount),
-        },
       },
-    };
+    );
   }
 }
