@@ -1,10 +1,11 @@
 import type { DomainEvent } from 'shared/domain/base/domain-event';
 import { isValidUuid, type Uuid } from 'shared/domain/value-objects/uuid.vo';
+import { PaymentNotificationConstant } from '../constants/payment-notification.constant';
 
 export class PaymentReceivedNotificationRequestedEvent implements DomainEvent {
-  readonly eventType = 'notification.requested';
-  readonly routingKey = 'notification.requested';
-  readonly aggregateType = 'MoneyReceipt';
+  readonly eventType = PaymentNotificationConstant.EVENT_TYPE;
+  readonly routingKey = PaymentNotificationConstant.EVENT_TYPE;
+  readonly aggregateType = PaymentNotificationConstant.RECEIPT_AGGREGATE_TYPE;
   readonly payload: Record<string, unknown>;
 
   constructor(
@@ -21,15 +22,15 @@ export class PaymentReceivedNotificationRequestedEvent implements DomainEvent {
       .filter((id) => typeof id === 'string' && isValidUuid(id))
       .map((id) => id.toLowerCase());
     this.payload = {
-      sourceService: 'payment-service',
+      sourceService: PaymentNotificationConstant.SOURCE_SERVICE,
       recipientUserIds: [...new Set(recipients)],
       notification: {
-        type: 'invoice',
-        title: 'Payment received',
-        body: `A payment of ${amount} VND has been received for your invoice.`,
-        deepLink: `/invoices/${invoiceId}`,
+        type: PaymentNotificationConstant.TYPE,
+        title: PaymentNotificationConstant.RECEIVED_TITLE,
+        body: PaymentNotificationConstant.receivedBody(amount),
+        deepLink: PaymentNotificationConstant.invoiceDeepLink(invoiceId),
         data: {
-          messageKey: 'payment.received',
+          messageKey: PaymentNotificationConstant.RECEIVED_MESSAGE_KEY,
           invoiceId,
           amount: String(amount),
         },
