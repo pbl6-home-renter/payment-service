@@ -8,7 +8,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { DataSource, Raw } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { UNIT_OF_WORK_DI_TOKEN } from 'shared/application/di-tokens';
 import { UserRole } from 'shared/domain/enums/user-role.enum';
 import { UserStatus } from 'shared/domain/enums/user-status.enum';
@@ -22,8 +22,6 @@ import { ResponseTransformInterceptor } from 'shared/presentation/http/intercept
 import { AppValidationPipe } from 'shared/presentation/http/pipes/app-validation.pipe';
 import { SecurityModule } from 'shared/security.module';
 import { InvoiceCollectionModule } from 'modules/invoice-collection/invoice-collection.module';
-import { INVOICE_COLLECTION_DI_TOKEN } from 'modules/invoice-collection/invoice-collection.di-token';
-import type { AdjustmentNotificationOutboxPort } from 'modules/invoice-collection/application/ports/adjustment-notification-outbox.port';
 import { InvoiceStatus } from 'modules/invoice-context/domain/enums/invoice-status.enum';
 import type { InvoiceRefundRepository } from 'modules/invoice-refund/domain/repositories/invoice-refund.repository';
 import { InvoiceRefund } from 'modules/invoice-refund/domain/entities/invoice-refund.entity';
@@ -34,8 +32,6 @@ import { MoneyReceipt } from 'modules/money-receipt/domain/entities/money-receip
 import type { MoneyReceiptRepository } from 'modules/money-receipt/domain/repositories/money-receipt.repository';
 import { VndAmount as ReceiptVndAmount } from 'modules/money-receipt/domain/value-objects/vnd-amount.vo';
 import { MONEY_RECEIPT_DI_TOKEN } from 'modules/money-receipt/money-receipt.di-token';
-import { OutboxStatus } from 'modules/outbox/domain/enums/outbox-status.enum';
-import { OutboxTypeormEntity } from 'modules/outbox/infrastructure/persistence/outbox.typeorm-entity';
 import { LedgerEntry } from 'modules/receipt-ledger/domain/entities/ledger-entry.entity';
 import { AllocationSource } from 'modules/receipt-ledger/domain/enums/allocation-source.enum';
 import { VndAmount as LedgerVndAmount } from 'modules/receipt-ledger/domain/value-objects/vnd-amount.vo';
@@ -80,7 +76,7 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
   let tenantToken: string;
   const invoices = new Map<
     string,
-    { landlordId: Uuid; invoiceStatus: InvoiceStatus; tenantIds: string[] }
+    { landlordId: Uuid; invoiceStatus: InvoiceStatus }
   >();
   const actions: Array<{ invoiceId: string; action: string | null }> = [];
   let tenancyUnavailable = false;
@@ -149,6 +145,7 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
               ...invoice,
               invoiceId,
               totalAmount: '3000000',
+              tenantIds: [],
               tenantSnapshotAvailable: true,
             },
           }),
@@ -229,10 +226,9 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
   function invoice(
     invoiceStatus = InvoiceStatus.ISSUED,
     landlordId = owner,
-    tenantIds: string[] = [],
   ): Uuid {
     const invoiceId = generateUuid();
-    invoices.set(invoiceId, { landlordId, invoiceStatus, tenantIds });
+    invoices.set(invoiceId, { landlordId, invoiceStatus });
     return invoiceId;
   }
 
@@ -408,7 +404,6 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
       invoices.set(id, {
         landlordId: owner,
         invoiceStatus: InvoiceStatus.VOID,
-        tenantIds: [],
       });
       expect(
         await post(id.toUpperCase(), key.toUpperCase(), {
@@ -612,7 +607,7 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
     expect(await counts()).toEqual(before.map((count) => count + 1));
   });
 
-  describe('Manual adjustments and notifications', () => {
+  describe('P14-07b manual adjustments', () => {
     async function receiptOn(invoiceId: Uuid, body: object = cash) {
       const result = await post(invoiceId, generateUuid(), body);
       expect(result.status).toBe(201);
@@ -646,25 +641,8 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
       }));
     }
 
-    function adjustmentEvents(invoiceId: Uuid) {
-      return database.getRepository(OutboxTypeormEntity).findBy({
-        aggregateType: 'LedgerEntry',
-        payload: Raw(
-          (column) =>
-            `${column} #>> '{notification,data,invoiceId}' = :invoiceId`,
-          { invoiceId },
-        ),
-      });
-    }
-
-    it('queues one allowlisted event per signed adjustment and keeps the original receipt in history', async () => {
-      const tenant = generateUuid();
-      const id = invoice(InvoiceStatus.ISSUED, owner, [
-        tenant,
-        tenant.toUpperCase(),
-        owner,
-        '00000000-0000-0000-0000-000000000000',
-      ]);
+    it('appends signed adjustments and keeps the original receipt in history', async () => {
+      const id = invoice();
       const receiptId = await receiptOn(id);
 
       const up = await adjust(
@@ -717,93 +695,28 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
           expect.objectContaining({ actorId: owner, reason: 'Missed a note' }),
         ]),
       );
-      const events = await adjustmentEvents(id);
-      expect(events).toHaveLength(2);
-      expect(new Set(events.map((event) => event.id)).size).toBe(2);
-      for (const [result, delta, signedDelta] of [
-        [up, '200000', '+200000'],
-        [down, '-1200000', '-1200000'],
-      ] as const) {
-        const entry = result.body.data as { id: Uuid; occurredAt: string };
-        const event = events.find((row) => row.aggregateId === entry.id);
-        expect(event).toMatchObject({
-          eventType: 'notification.requested',
-          routingKey: 'notification.requested',
-          status: OutboxStatus.PENDING,
-          headers: { occurredAt: entry.occurredAt },
-        });
-        expect(event?.payload).toEqual({
-          sourceService: 'payment-service',
-          recipientUserIds: [owner, tenant],
-          notification: {
-            type: 'invoice',
-            title: 'Payment adjusted',
-            body: `A manual payment for your invoice was adjusted by ${signedDelta} VND.`,
-            deepLink: `/invoices/${id}`,
-            data: { messageKey: 'payment.adjusted', invoiceId: id, delta },
-          },
-        });
-      }
     });
 
     it('lets only one of two racing reductions pass when both would go negative', async () => {
-      const id = invoice();
-      const receiptId = await receiptOn(id);
+      const receiptId = await receiptOn(invoice());
       const results = await Promise.all([
         adjust(receiptId, '-700000'),
         adjust(receiptId, '-700000'),
       ]);
       expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
-      expect(await adjustmentEvents(id)).toHaveLength(1);
     });
 
     it('replays the same key and payload, rejects a different payload', async () => {
-      const id = invoice();
-      const receiptId = await receiptOn(id);
+      const receiptId = await receiptOn(invoice());
       const key = generateUuid();
       const [first, second] = await Promise.all([
         adjust(receiptId, '-100000', key),
         adjust(receiptId, '-100000', key),
       ]);
       expect(second.body.data).toEqual(first.body.data);
-      expect(first.status).toBe(201);
       expect(await adjust(receiptId, '-200000', key)).toEqual(
         failure(409, 'IDEMPOTENCY_KEY_REUSED'),
       );
-      const events = await adjustmentEvents(id);
-      expect(events).toHaveLength(1);
-      expect(events[0].payload.recipientUserIds).toEqual([owner]);
-    });
-
-    it('rolls back the adjustment and outbox row together and accepts the same key on retry', async () => {
-      const id = invoice();
-      const receiptId = await receiptOn(id);
-      const key = generateUuid();
-      const before = await counts();
-      const notifications = app.get<AdjustmentNotificationOutboxPort>(
-        INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX,
-      );
-      const append = notifications.appendAdjusted.bind(notifications);
-      const failOnce = jest
-        .spyOn(notifications, 'appendAdjusted')
-        .mockImplementationOnce(async (...args) => {
-          await append(...args);
-          throw new Error('Simulated failure after outbox insert');
-        });
-      try {
-        expect(await adjust(receiptId, '200000', key)).toEqual(
-          failure(500, 'INTERNAL_SERVER_ERROR'),
-        );
-        expect(failOnce).toHaveBeenCalledTimes(1);
-        expect(await counts()).toEqual(before);
-        expect(await adjustmentEvents(id)).toHaveLength(0);
-      } finally {
-        failOnce.mockRestore();
-      }
-
-      expect((await adjust(receiptId, '200000', key)).status).toBe(201);
-      expect(await counts()).toEqual([before[0], before[1] + 1]);
-      expect(await adjustmentEvents(id)).toHaveLength(1);
     });
 
     it('refuses SePay receipts, other landlords and invalid deltas', async () => {
@@ -845,7 +758,6 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
       expect((await adjust(receiptId, '-1', generateUuid(), '  ')).status).toBe(
         422,
       );
-      expect(await adjustmentEvents(id)).toHaveLength(0);
     });
 
     it('keeps an existing refund within the excess left after a reduction', async () => {
@@ -872,9 +784,7 @@ describe('P14-07a manual receipt API (PostgreSQL)', () => {
       expect(await adjust(receiptId, '-200001')).toEqual(
         failure(409, 'ADJUSTMENT_CONFLICTS_REFUND'),
       );
-      expect(await adjustmentEvents(id)).toHaveLength(0);
       expect((await adjust(receiptId, '-200000')).status).toBe(201);
-      expect(await adjustmentEvents(id)).toHaveLength(1);
     });
   });
 });

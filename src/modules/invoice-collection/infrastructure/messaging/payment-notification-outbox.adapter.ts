@@ -6,22 +6,16 @@ import type { InvoiceRefund } from 'modules/invoice-refund/domain/entities/invoi
 import { OutboxMessage } from 'modules/outbox/domain/entities/outbox-message.entity';
 import type { OutboxRepository } from 'modules/outbox/domain/repositories/outbox.repository';
 import { OUTBOX_DI_TOKEN } from 'modules/outbox/outbox.di-token';
-import type { LedgerEntry } from 'modules/receipt-ledger/domain/entities/ledger-entry.entity';
-import type { AdjustmentNotificationOutboxPort } from '../../application/ports/adjustment-notification-outbox.port';
 import type {
   PaymentNotificationOutboxPort,
   RefundNotificationOutboxPort,
 } from '../../application/ports/payment-notification-outbox.port';
-import { PaymentAdjustedNotificationRequestedEvent } from '../../domain/events/payment-adjusted-notification-requested.event';
 import { PaymentReceivedNotificationRequestedEvent } from '../../domain/events/payment-received-notification-requested.event';
 import { PaymentRefundedNotificationRequestedEvent } from '../../domain/events/payment-refunded-notification-requested.event';
 
 @Injectable()
 export class PaymentNotificationOutboxAdapter
-  implements
-    PaymentNotificationOutboxPort,
-    RefundNotificationOutboxPort,
-    AdjustmentNotificationOutboxPort
+  implements PaymentNotificationOutboxPort, RefundNotificationOutboxPort
 {
   constructor(
     @Inject(OUTBOX_DI_TOKEN.REPOSITORY)
@@ -56,22 +50,6 @@ export class PaymentNotificationOutboxAdapter
       invoice.tenantIds,
       refund.amount.value,
       refund.occurredAt,
-    );
-    return this.outbox.append([OutboxMessage.fromDomainEvent(event)], context);
-  }
-
-  appendAdjusted(
-    entry: Pick<LedgerEntry, 'id' | 'invoiceId' | 'amount' | 'occurredAt'>,
-    invoice: InvoiceContext,
-    context: TransactionContext,
-  ): Promise<void> {
-    const event = new PaymentAdjustedNotificationRequestedEvent(
-      entry.id,
-      entry.invoiceId,
-      invoice.landlordId,
-      invoice.tenantIds,
-      entry.amount.value,
-      entry.occurredAt,
     );
     return this.outbox.append([OutboxMessage.fromDomainEvent(event)], context);
   }
