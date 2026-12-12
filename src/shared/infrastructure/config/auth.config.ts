@@ -1,7 +1,7 @@
 export interface AuthConfig {
   /** Identity-Service JWKS endpoint. Takes precedence over `publicKey`. */
   jwksUrl: string;
-  /** PEM public key; used by Identity-Service, which owns the key pair. */
+  /** PEM public key; also verifies tokens when the configured JWKS is unavailable. */
   publicKey: string;
   issuer: string;
   audience: string;

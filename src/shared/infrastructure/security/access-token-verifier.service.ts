@@ -32,7 +32,8 @@ const INVALID_TOKEN_ERROR_CODES = new Set([
   'ERR_JOSE_NOT_SUPPORTED',
 ]);
 
-const JWKS_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const JWKS_CACHE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const OFFLINE_RETRY_MS = 30 * 1000;
 const CLOCK_TOLERANCE_SECONDS = 5;
 
 /**
@@ -40,13 +41,16 @@ const CLOCK_TOLERANCE_SECONDS = 5;
  * this itself instead of trusting gateway headers, so a caller inside the
  * private network cannot impersonate a user.
  *
- * Key source: `JWKS_URL` (cached, no network hop per request) or, for
- * Identity-Service itself, `JWT_PUBLIC_KEY`.
+ * Prefer `JWKS_URL` to pick up key rotation. A configured `JWT_PUBLIC_KEY`
+ * verifies tokens when Identity's JWKS endpoint is unavailable.
  */
 @Injectable()
 export class AccessTokenVerifier {
   private readonly logger = new Logger(AccessTokenVerifier.name);
-  private readonly getKey: JWTVerifyGetKey;
+  private readonly remoteKey?: JWTVerifyGetKey;
+  private readonly localKey?: JWTVerifyGetKey;
+  private fallbackActive = false;
+  private offlineUntil = 0;
   private readonly issuer: string;
   private readonly audience: string;
 
@@ -56,13 +60,15 @@ export class AccessTokenVerifier {
     this.audience = audience;
 
     if (jwksUrl) {
-      this.getKey = createRemoteJWKSet(new URL(jwksUrl), {
+      this.remoteKey = createRemoteJWKSet(new URL(jwksUrl), {
         cacheMaxAge: JWKS_CACHE_MAX_AGE_MS,
       });
-    } else if (publicKey) {
+    }
+    if (publicKey) {
       const key = importSPKI(publicKey, 'RS256');
-      this.getKey = () => key;
-    } else {
+      this.localKey = () => key;
+    }
+    if (!this.remoteKey && !this.localKey) {
       throw new Error('Either JWKS_URL or JWT_PUBLIC_KEY must be set');
     }
   }
@@ -70,12 +76,7 @@ export class AccessTokenVerifier {
   async verify(token: string): Promise<AuthenticatedUser> {
     let payload: JwtPayload;
     try {
-      ({ payload } = await jwtVerify<JwtPayload>(token, this.getKey, {
-        issuer: this.issuer,
-        audience: this.audience,
-        algorithms: ['RS256'],
-        clockTolerance: CLOCK_TOLERANCE_SECONDS,
-      }));
+      payload = await this.verifyToken(token);
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code && INVALID_TOKEN_ERROR_CODES.has(code)) {
@@ -100,5 +101,54 @@ export class AccessTokenVerifier {
       role: payload.role as UserRole,
       status: payload.status as UserStatus,
     };
+  }
+
+  private async verifyToken(token: string): Promise<JwtPayload> {
+    const options = {
+      issuer: this.issuer,
+      audience: this.audience,
+      algorithms: ['RS256'],
+      clockTolerance: CLOCK_TOLERANCE_SECONDS,
+    };
+
+    if (this.localKey && Date.now() < this.offlineUntil) {
+      const { payload } = await jwtVerify<JwtPayload>(
+        token,
+        this.localKey,
+        options,
+      );
+      return payload;
+    }
+
+    try {
+      const { payload } = await jwtVerify<JwtPayload>(
+        token,
+        this.remoteKey ?? this.localKey!,
+        options,
+      );
+      this.fallbackActive = false;
+      this.offlineUntil = 0;
+      return payload;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (
+        !this.remoteKey ||
+        !this.localKey ||
+        (code && INVALID_TOKEN_ERROR_CODES.has(code))
+      ) {
+        throw error;
+      }
+      if (!this.fallbackActive) {
+        this.logger.warn('JWKS unavailable; verifying with JWT_PUBLIC_KEY');
+        this.fallbackActive = true;
+      }
+      this.offlineUntil = Date.now() + OFFLINE_RETRY_MS;
+      const { payload } = await jwtVerify<JwtPayload>(
+        token,
+        this.localKey,
+        options,
+      );
+      return payload;
+    }
   }
 }
