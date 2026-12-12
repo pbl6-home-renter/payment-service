@@ -92,6 +92,10 @@ export class SepayReceiptIngestCommandHandler implements ICommandHandler<
         occurredAt: transfer.occurredAt ?? receivedAt,
         paymentCode: transfer.paymentCode,
         bankCode: transfer.bankCode?.value,
+        content:
+          typeof transfer.auditData.content === 'string'
+            ? transfer.auditData.content
+            : null,
         rawPayload: transfer.auditData,
         landlordId: connection?.landlordId,
         receivingConnectionId: connection?.id,
