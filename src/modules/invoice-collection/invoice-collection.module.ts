@@ -29,6 +29,9 @@ import { ManualAdjustmentController } from './presentation/http/controllers/manu
 import { ManualReceiptController } from './presentation/http/controllers/manual-receipt.controller';
 import { ReceiptReviewController } from './presentation/http/controllers/receipt-review.controller';
 import { ReceiptAllocateCommandHandler } from './application/commands/receipt-allocate/receipt-allocate.command.handler';
+import { INVOICE_COLLECTION_BATCH_READ } from './application/ports/invoice-collection-batch-read.port';
+import { InvoiceCollectionListInternalQueryHandler } from './application/queries/invoice-collection-list-internal/invoice-collection-list-internal.query.handler';
+import { InvoiceCollectionInternalController } from './presentation/http/controllers/invoice-collection-internal.controller';
 
 @Module({
   imports: [
@@ -42,6 +45,7 @@ import { ReceiptAllocateCommandHandler } from './application/commands/receipt-al
     ReceivingConnectionModule,
   ],
   controllers: [
+    InvoiceCollectionInternalController,
     InvoiceCollectionController,
     ManualReceiptController,
     ManualAdjustmentController,
@@ -50,13 +54,19 @@ import { ReceiptAllocateCommandHandler } from './application/commands/receipt-al
     InvoiceVoidInternalController,
   ],
   providers: [
+    TypeOrmInvoiceCollectionReadModel,
+    {
+      provide: INVOICE_COLLECTION_BATCH_READ,
+      useExisting: TypeOrmInvoiceCollectionReadModel,
+    },
+    InvoiceCollectionListInternalQueryHandler,
     {
       provide: INVOICE_COLLECTION_DI_TOKEN.PAYMENT_NOTIFICATION_OUTBOX,
       useClass: PaymentNotificationOutboxAdapter,
     },
     {
       provide: INVOICE_COLLECTION_DI_TOKEN.READ_MODEL,
-      useClass: TypeOrmInvoiceCollectionReadModel,
+      useExisting: TypeOrmInvoiceCollectionReadModel,
     },
     {
       provide: INVOICE_COLLECTION_DI_TOKEN.RECEIPT_REVIEW_PAGE_QUERY,

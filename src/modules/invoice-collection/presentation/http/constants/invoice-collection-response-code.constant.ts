@@ -1,4 +1,5 @@
 export class InvoiceCollectionResponseCodeConstant {
+  static readonly INVOICE_COLLECTIONS_FETCHED = 'INVOICE_COLLECTIONS_FETCHED';
   static readonly PAYMENT_SUMMARY_FETCHED = 'PAYMENT_SUMMARY_FETCHED';
   static readonly PAYMENT_HISTORY_FETCHED = 'PAYMENT_HISTORY_FETCHED';
   static readonly PAYMENT_RECEIPTS_REVIEW_FETCHED =

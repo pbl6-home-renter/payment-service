@@ -9,10 +9,26 @@ import { InvoiceCollectionTotalsRow } from './rows/invoice-collection-totals.row
 import { InvoiceHistoryRow } from './rows/invoice-history.row';
 import { INVOICE_COLLECTION_TOTALS_SQL } from './sql/invoice-collection-totals.sql';
 import { invoiceHistorySql } from './sql/invoice-history.sql';
+import {
+  InvoiceCollectionBatchReadPort,
+  InvoiceCollectionBatchItem,
+} from '../../application/ports/invoice-collection-batch-read.port';
+import { INVOICE_COLLECTION_BATCH_TOTALS_SQL } from './sql/invoice-collection-batch-totals.sql';
 
 @Injectable()
-export class TypeOrmInvoiceCollectionReadModel implements InvoiceCollectionReadModel {
+export class TypeOrmInvoiceCollectionReadModel
+  implements InvoiceCollectionReadModel, InvoiceCollectionBatchReadPort
+{
   constructor(private readonly dataSource: DataSource) {}
+
+  getBatchTotals(
+    invoiceIds: readonly Uuid[],
+  ): Promise<InvoiceCollectionBatchItem[]> {
+    return this.dataSource.query<InvoiceCollectionBatchItem[]>(
+      INVOICE_COLLECTION_BATCH_TOTALS_SQL,
+      [invoiceIds],
+    );
+  }
 
   async getTotals(invoiceId: Uuid): Promise<InvoiceCollectionTotals> {
     const [row] = await this.dataSource.query<InvoiceCollectionTotalsRow[]>(
