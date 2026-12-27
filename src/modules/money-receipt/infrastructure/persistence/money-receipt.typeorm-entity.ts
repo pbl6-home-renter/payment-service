@@ -40,7 +40,7 @@ const vndAmountTransformer = {
 @Check('CHK_money_receipts_amount', 'amount > 0')
 @Check(
   'CHK_money_receipts_source_method',
-  "(source = 'sepay' AND method = 'sepay') OR (source = 'manual' AND method IN ('cash', 'external_transfer'))",
+  "(source = 'sepay' AND method = 'sepay') OR (source = 'manual' AND method::text IN ('cash', 'external_transfer', 'manual_unspecified'))",
 )
 @Check(
   'CHK_money_receipts_sepay_fields',

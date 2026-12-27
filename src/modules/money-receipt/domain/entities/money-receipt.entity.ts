@@ -121,7 +121,10 @@ export class MoneyReceipt extends AggregateRoot {
 
   /** Created unallocated; the P14-07a use case allocates it in the same transaction. */
   static recordManual(props: RecordManualReceiptProps): MoneyReceipt {
-    if (!MANUAL_MONEY_RECEIPT_METHODS.includes(props.method)) {
+    if (
+      props.method !== MoneyReceiptMethod.MANUAL_UNSPECIFIED &&
+      !MANUAL_MONEY_RECEIPT_METHODS.includes(props.method)
+    ) {
       throw new ValidationException(
         'Manual receipts are cash or external transfers',
       );

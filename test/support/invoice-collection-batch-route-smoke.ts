@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { ManualReceiptRecordCommandHandler } from 'modules/invoice-collection/application/commands/manual-receipt-record/manual-receipt-record.command.handler';
 import { InvoiceCollectionInternalController } from 'modules/invoice-collection/presentation/http/controllers/invoice-collection-internal.controller';
 import { InvoiceCollectionListInternalQueryHandler } from 'modules/invoice-collection/application/queries/invoice-collection-list-internal/invoice-collection-list-internal.query.handler';
 import { INVOICE_COLLECTION_BATCH_READ } from 'modules/invoice-collection/application/ports/invoice-collection-batch-read.port';
@@ -26,6 +27,7 @@ async function main() {
     controllers: [InvoiceCollectionInternalController],
     providers: [
       InvoiceCollectionListInternalQueryHandler,
+      { provide: ManualReceiptRecordCommandHandler, useValue: {} },
       {
         provide: INVOICE_COLLECTION_BATCH_READ,
         useValue: {

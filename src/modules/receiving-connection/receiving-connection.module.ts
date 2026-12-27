@@ -8,6 +8,7 @@ import { ReceivingAccountGetQueryHandler } from './application/queries/receiving
 import { SepayHttpAccountReader } from './infrastructure/http/sepay-account.reader';
 import { TypeOrmReceivingConnectionRepository } from './infrastructure/persistence/receiving-connection.repository';
 import { ReceivingConnectionTypeormEntity } from './infrastructure/persistence/receiving-connection.typeorm-entity';
+import { ReceivingAccountInternalController } from './presentation/http/controllers/receiving-account-internal.controller';
 import { ReceivingAccountController } from './presentation/http/controllers/receiving-account.controller';
 import { RECEIVING_CONNECTION_DI_TOKEN } from './receiving-connection.di-token';
 
@@ -16,7 +17,7 @@ import { RECEIVING_CONNECTION_DI_TOKEN } from './receiving-connection.di-token';
     CqrsModule,
     TypeOrmModule.forFeature([ReceivingConnectionTypeormEntity]),
   ],
-  controllers: [ReceivingAccountController],
+  controllers: [ReceivingAccountController, ReceivingAccountInternalController],
   providers: [
     {
       provide: RECEIVING_CONNECTION_DI_TOKEN.REPOSITORY,

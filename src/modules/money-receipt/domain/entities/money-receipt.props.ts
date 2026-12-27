@@ -65,7 +65,7 @@ export interface RecordSepayReceiptProps {
 
 export interface RecordManualReceiptProps {
   landlordId: Uuid;
-  method: ManualMoneyReceiptMethod;
+  method: ManualMoneyReceiptMethod | MoneyReceiptMethod.MANUAL_UNSPECIFIED;
   amount: VndAmount;
   occurredAt: Date;
   note?: string | null;

@@ -4,11 +4,13 @@ export interface InvoiceCollectionBatchItem {
   invoiceId: Uuid;
   collectedAmount: string;
   refundedAmount: string;
+  paidAt?: string | null;
 }
 
 export interface InvoiceCollectionBatchReadPort {
   getBatchTotals(
     invoiceIds: readonly Uuid[],
+    faceValues?: readonly string[],
   ): Promise<InvoiceCollectionBatchItem[]>;
 }
 

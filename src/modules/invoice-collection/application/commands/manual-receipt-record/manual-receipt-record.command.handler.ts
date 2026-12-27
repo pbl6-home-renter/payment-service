@@ -1,3 +1,8 @@
+import { generateUuid, Uuid } from 'shared/domain/value-objects/uuid.vo';
+import { TransactionContext } from 'shared/domain/repositories/transaction-context';
+import { InvoiceContext } from 'modules/invoice-context/application/models/invoice-context.model';
+import { MoneyReceiptMethod } from 'modules/money-receipt/domain/enums/money-receipt-method.enum';
+import { VndAmount } from 'modules/money-receipt/domain/value-objects/vnd-amount.vo';
 import { createHash } from 'node:crypto';
 import { Inject } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
@@ -110,22 +115,74 @@ export class ManualReceiptRecordCommandHandler implements ICommandHandler<
       }
       lock.assertCanAllocate();
 
-      await this.ledger.append(
-        LedgerEntry.allocate({
-          receiptId: receipt.id,
-          invoiceId,
+      await this.allocate(receipt, invoice, landlordId, context);
+      return receipt;
+    });
+  }
+
+  async settleRemainder(invoiceId: Uuid, landlordId: Uuid): Promise<void> {
+    const invoice = await this.invoices.get(
+      invoiceId,
+      landlordId,
+      InvoiceAction.WRITE,
+    );
+    if (invoice.landlordId?.toLowerCase() !== landlordId.toLowerCase())
+      throw new InvoiceNotFoundException();
+    if (invoice.invoiceStatus !== InvoiceStatus.ISSUED)
+      throw new InvoiceNotIssuedException();
+
+    await this.unitOfWork.run(async (context) => {
+      const lock = await this.invoiceLocks.getOrCreateForUpdate(
+        invoiceId,
+        landlordId,
+        context,
+      );
+      lock.assertCanAllocate();
+      const collected = await this.ledger.sumEffectiveByInvoice(
+        invoiceId,
+        context,
+      );
+      const remaining = invoice.totalAmount - collected;
+      if (remaining <= 0) return;
+      const requestHash = createHash('sha256')
+        .update(JSON.stringify({ invoiceId, remaining }))
+        .digest('hex');
+      const { receipt } = await this.receipts.insertOnce(
+        MoneyReceipt.recordManual({
           landlordId,
-          amount: LedgerVndAmount.of(receipt.amount.value),
-          source: AllocationSource.MANUAL_RECEIPT,
-          occurredAt: receipt.occurredAt,
-          actorId: actor.id,
+          createdByUserId: landlordId,
+          amount: VndAmount.of(remaining),
+          method: MoneyReceiptMethod.MANUAL_UNSPECIFIED,
+          occurredAt: new Date(),
+          note: 'Full collection confirmed by the landlord through mark-paid',
+          idempotency: IdempotencyRecord.of(generateUuid(), requestHash),
         }),
         context,
       );
-      receipt.markAllocated();
-      await this.receipts.save(receipt, context);
-      await this.notifications.appendReceived(receipt, invoice, context);
-      return receipt;
+      await this.allocate(receipt, invoice, landlordId, context);
     });
+  }
+
+  private async allocate(
+    receipt: MoneyReceipt,
+    invoice: InvoiceContext,
+    landlordId: Uuid,
+    context: TransactionContext,
+  ): Promise<void> {
+    await this.ledger.append(
+      LedgerEntry.allocate({
+        receiptId: receipt.id,
+        invoiceId: invoice.invoiceId,
+        landlordId,
+        amount: LedgerVndAmount.of(receipt.amount.value),
+        source: AllocationSource.MANUAL_RECEIPT,
+        occurredAt: receipt.occurredAt,
+        actorId: landlordId,
+      }),
+      context,
+    );
+    receipt.markAllocated();
+    await this.receipts.save(receipt, context);
+    await this.notifications.appendReceived(receipt, invoice, context);
   }
 }
