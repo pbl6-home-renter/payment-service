@@ -20,6 +20,8 @@ export class InvoiceCollectionListInternalQueryHandler implements IQueryHandler<
   execute(
     query: InvoiceCollectionListInternalQuery,
   ): Promise<InvoiceCollectionBatchItem[]> {
-    return this.totals.getBatchTotals(query.invoiceIds);
+    return query.faceValues
+      ? this.totals.getBatchTotals(query.invoiceIds, query.faceValues)
+      : this.totals.getBatchTotals(query.invoiceIds);
   }
 }

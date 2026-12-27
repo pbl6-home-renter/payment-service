@@ -13,7 +13,10 @@ import {
   InvoiceCollectionBatchReadPort,
   InvoiceCollectionBatchItem,
 } from '../../application/ports/invoice-collection-batch-read.port';
-import { INVOICE_COLLECTION_BATCH_TOTALS_SQL } from './sql/invoice-collection-batch-totals.sql';
+import {
+  INVOICE_COLLECTION_BATCH_TOTALS_SQL,
+  INVOICE_COLLECTION_BATCH_SETTLEMENT_SQL,
+} from './sql/invoice-collection-batch-totals.sql';
 
 @Injectable()
 export class TypeOrmInvoiceCollectionReadModel
@@ -23,10 +26,13 @@ export class TypeOrmInvoiceCollectionReadModel
 
   getBatchTotals(
     invoiceIds: readonly Uuid[],
+    faceValues?: readonly string[],
   ): Promise<InvoiceCollectionBatchItem[]> {
     return this.dataSource.query<InvoiceCollectionBatchItem[]>(
-      INVOICE_COLLECTION_BATCH_TOTALS_SQL,
-      [invoiceIds],
+      faceValues
+        ? INVOICE_COLLECTION_BATCH_SETTLEMENT_SQL
+        : INVOICE_COLLECTION_BATCH_TOTALS_SQL,
+      faceValues ? [invoiceIds, faceValues] : [invoiceIds],
     );
   }
 

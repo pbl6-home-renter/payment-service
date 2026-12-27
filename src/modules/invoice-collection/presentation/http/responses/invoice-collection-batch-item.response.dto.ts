@@ -7,4 +7,12 @@ export class InvoiceCollectionBatchItemResponseDto {
   collectedAmount: string;
   @ApiProperty({ pattern: '^[0-9]+$', example: '300000' })
   refundedAmount: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    required: false,
+  })
+  paidAt?: string | null;
 }
